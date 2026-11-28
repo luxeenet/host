@@ -209,6 +209,37 @@ export const MENU: Menu = {
 			icon: Globe,
 		},
 		{
+			isSingle: false,
+			title: "VPS Hosting",
+			icon: Server,
+			items: [
+				{
+					isSingle: true,
+					title: "Order VPS",
+					url: "/dashboard/vps",
+					icon: Server,
+				},
+				{
+					isSingle: true,
+					title: "My VPS",
+					url: "/dashboard/vps/instances",
+					icon: HardDrive,
+				},
+				{
+					isSingle: true,
+					title: "VPS Orders",
+					url: "/dashboard/vps/orders",
+					icon: ClipboardList,
+				},
+				{
+					isSingle: true,
+					title: "VPS Billing",
+					url: "/dashboard/vps/billing",
+					icon: CreditCard,
+				},
+			],
+		},
+		{
 			isSingle: true,
 			title: "Overview",
 			url: "/dashboard/overview",

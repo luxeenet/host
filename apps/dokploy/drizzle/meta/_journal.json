@@ -1443,6 +1443,13 @@
       "when": 1792310000000,
       "tag": "0205_add_sonicpesa_payment_provider",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1792320000000,
+      "tag": "0206_hatdot_vps_hosting",
+      "breakpoints": true
     }
   ]
 }

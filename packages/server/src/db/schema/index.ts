@@ -57,3 +57,5 @@ export * from "./platform-settings";
 export * from "./platform-audit";
 export * from "./backup-storage";
 export * from "./integration-setting";
+// ─── HatDot VPS Hosting Module ──────────────────────────────────
+export * from "./vps";

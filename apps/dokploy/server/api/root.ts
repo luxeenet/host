@@ -65,6 +65,9 @@ import { subscriptionRouter } from "./routers/subscription";
 import { supportRouter } from "./routers/support";
 import { paymentRouter } from "./routers/payment";
 import { customerStorageRouter } from "./routers/customer-storage";
+// ─── HatDot VPS Hosting Module ────────────────────────────────
+import { vpsRouter } from "./routers/vps";
+import { vpsAdminRouter } from "./routers/vps-admin";
 /**
  * This is the primary router for your server.
  *
@@ -138,6 +141,9 @@ export const appRouter = createTRPCRouter({
 	support: supportRouter,
 	payment: paymentRouter,
 	customerStorage: customerStorageRouter,
+	// ─── HatDot VPS Hosting Module ──────────────────────────────
+	vps: vpsRouter,
+	vpsAdmin: vpsAdminRouter,
 });
 
 // export type definition of API

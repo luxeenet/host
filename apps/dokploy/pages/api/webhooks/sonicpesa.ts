@@ -16,7 +16,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { db } from "@dokploy/server/db";
 import * as schema from "@dokploy/server/db/schema";
 import { activateSubscriptionOnPayment } from "@dokploy/server/services/billing-cycle";
-import { getSonicPesaResolvedCredentials } from "@dokploy/server";
+import { activateVpsOrderOnPayment, getSonicPesaResolvedCredentials } from "@dokploy/server";
 
 export const config = {
 	api: {
@@ -104,6 +104,44 @@ export default async function handler(
 		});
 
 		if (!payment) {
+			// Check if this payment belongs to a HatDot VPS Hosting order
+			const vpsOrder = await db.query.vpsOrders.findFirst({
+				where: eq(schema.vpsOrders.paymentReference, orderId),
+			});
+			if (vpsOrder) {
+				if (
+					eventType === "payment.success" ||
+					paymentStatus === "SUCCESS" ||
+					paymentStatus === "COMPLETED"
+				) {
+					await activateVpsOrderOnPayment({
+						orderId: vpsOrder.id,
+						paymentProvider: vpsOrder.paymentProvider || "sonicpesa",
+						paymentReference: orderId,
+						providerTransactionId: body.transid ?? body.reference ?? undefined,
+						metadata: body as unknown as Record<string, unknown>,
+					});
+					console.log(
+						`[sonicpesa-webhook] VPS Order ${vpsOrder.orderNumber} payment succeeded.`,
+					);
+				} else if (
+					paymentStatus === "CANCELLED" ||
+					paymentStatus === "USERCANCELLED" ||
+					paymentStatus === "REJECTED" ||
+					paymentStatus === "FAILED"
+				) {
+					await db
+						.update(schema.vpsOrders)
+						.set({
+							status: "pending_payment",
+							failureReason: `Gateway status: ${paymentStatus}`,
+							updatedAt: new Date(),
+						})
+						.where(eq(schema.vpsOrders.id, vpsOrder.id));
+				}
+				return res.status(200).json({ status: "success", message: "Accepted" });
+			}
+
 			console.log(`[sonicpesa-webhook] No payment record found for order ${orderId}`);
 			return res.status(200).json({ status: "success", message: "Accepted" });
 		}

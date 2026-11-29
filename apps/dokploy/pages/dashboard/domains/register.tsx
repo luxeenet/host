@@ -1,4 +1,4 @@
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 import Head from "next/head";
 import Link from "next/link";
 import { useRouter } from "next/router";
@@ -53,6 +53,30 @@ export default function BuyDomainPage() {
 	const [query, setQuery] = useState("");
 	const [submittedQuery, setSubmittedQuery] = useState("");
 	const [years, setYears] = useState(1);
+
+	useEffect(() => {
+		if (!router.isReady) return;
+		const qDomain = typeof router.query.domain === "string" ? router.query.domain : "";
+		const qYears = typeof router.query.years === "string" ? Number(router.query.years) : 0;
+		const storedDomain =
+			typeof window !== "undefined" ? localStorage.getItem("hatdot_selected_domain") || "" : "";
+		const storedYears =
+			typeof window !== "undefined"
+				? Number(localStorage.getItem("hatdot_selected_domain_years") || "0")
+				: 0;
+		const target = qDomain || storedDomain;
+		if (target) {
+			setQuery(target);
+			setSubmittedQuery(target);
+			const y = qYears || storedYears;
+			if (y >= 1 && y <= 10) setYears(y);
+			if (typeof window !== "undefined") {
+				localStorage.removeItem("hatdot_selected_domain");
+				localStorage.removeItem("hatdot_selected_domain_years");
+				localStorage.removeItem("hatdot_selected_domain_type");
+			}
+		}
+	}, [router.isReady, router.query.domain, router.query.years]);
 
 	const [checkoutDomain, setCheckoutDomain] = useState<{
 		domain: string;

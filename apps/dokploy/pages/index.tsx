@@ -53,6 +53,8 @@ import {
 	AccordionTrigger,
 } from "@/components/ui/accordion";
 import { ModeToggle } from "@/components/ui/modeToggle";
+import { LandingDomainSearchSection } from "@/components/landing/domain-search-section";
+import { LandingVpsPlansSection } from "@/components/landing/vps-plans-section";
 import { cn } from "@/lib/utils";
 
 export default function LandingPage() {
@@ -225,6 +227,12 @@ export default function LandingPage() {
 							<a href="#pricing" className="hover:text-foreground transition-colors">
 								Pricing
 							</a>
+							<a href="#domains" className="hover:text-foreground transition-colors">
+								Domains
+							</a>
+							<a href="#vps" className="hover:text-foreground transition-colors">
+								VPS
+							</a>
 							<a href="#faq" className="hover:text-foreground transition-colors">
 								FAQ
 							</a>
@@ -295,6 +303,20 @@ export default function LandingPage() {
 									className="px-2 py-1.5 rounded-lg hover:bg-muted"
 								>
 									Pricing
+								</a>
+								<a
+									href="#domains"
+									onClick={() => setMobileMenuOpen(false)}
+									className="px-2 py-1.5 rounded-lg hover:bg-muted"
+								>
+									Domains
+								</a>
+								<a
+									href="#vps"
+									onClick={() => setMobileMenuOpen(false)}
+									className="px-2 py-1.5 rounded-lg hover:bg-muted"
+								>
+									VPS
 								</a>
 								<a
 									href="#faq"
@@ -1465,6 +1487,12 @@ export default function LandingPage() {
 						</div>
 					</div>
 				</section>
+
+				{/* ─── 6B. DOMAIN SEARCH & AVAILABILITY ──────────────────────── */}
+				<LandingDomainSearchSection />
+
+				{/* ─── 6C. VPS HOSTING PLANS ─────────────────────────────────── */}
+				<LandingVpsPlansSection />
 
 				{/* ─── 7. FREQUENTLY ASKED QUESTIONS ─────────────────────────── */}
 				<section id="faq" className="py-20 sm:py-28 border-t border-border/60">

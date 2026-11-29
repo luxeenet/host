@@ -15,6 +15,9 @@ const nextConfig = {
 	typescript: {
 		ignoreBuildErrors: true,
 	},
+	experimental: {
+		webpackMemoryOptimizations: true,
+	},
 	transpilePackages: ["@dokploy/server"],
 	webpack(config, { dev, isServer }) {
 		if (!dev && !isServer) {

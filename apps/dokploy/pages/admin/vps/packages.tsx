@@ -48,6 +48,10 @@ export default function AdminVpsPackagesPage() {
 		backupAddonPriceMonthly: "10000",
 		isFeatured: false,
 		isAvailable: true,
+		providerType: "manual" as "manual" | "hetzner" | "contabo",
+		providerPlanCode: "",
+		providerRegion: "",
+		autoProvision: false,
 	});
 
 	const openCreate = () => {
@@ -71,6 +75,10 @@ export default function AdminVpsPackagesPage() {
 			backupAddonPriceMonthly: "10000",
 			isFeatured: false,
 			isAvailable: true,
+			providerType: "manual",
+			providerPlanCode: "",
+			providerRegion: "",
+			autoProvision: false,
 		});
 		setOpen(true);
 	};
@@ -96,6 +104,10 @@ export default function AdminVpsPackagesPage() {
 			backupAddonPriceMonthly: p.backupAddonPriceMonthly || "0",
 			isFeatured: p.isFeatured,
 			isAvailable: p.isAvailable,
+			providerType: p.providerType || "manual",
+			providerPlanCode: p.providerPlanCode || "",
+			providerRegion: p.providerRegion || "",
+			autoProvision: Boolean(p.autoProvision),
 		});
 		setOpen(true);
 	};
@@ -125,6 +137,10 @@ export default function AdminVpsPackagesPage() {
 				backupAddonPriceMonthly: form.backupAddonPriceMonthly || "0",
 				isFeatured: form.isFeatured,
 				isAvailable: form.isAvailable,
+				providerType: form.providerType,
+				providerPlanCode: form.providerPlanCode.trim() || null,
+				providerRegion: form.providerRegion.trim() || null,
+				autoProvision: form.autoProvision,
 				status: "published",
 				isPublic: true,
 			});
@@ -234,6 +250,30 @@ export default function AdminVpsPackagesPage() {
 						<div><Label>Annual Price</Label><Input value={form.annualPrice} onChange={(e) => setForm({ ...form, annualPrice: e.target.value })} /></div>
 						<div><Label>Currency</Label><Input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} /></div>
 						<div className="sm:col-span-2"><Label>Locations (comma-separated)</Label><Input value={form.locations} onChange={(e) => setForm({ ...form, locations: e.target.value })} /></div>
+						<div>
+							<Label>Infrastructure Provider</Label>
+							<select
+								className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs"
+								value={form.providerType}
+								onChange={(e) => setForm({ ...form, providerType: e.target.value as "manual" | "hetzner" | "contabo" })}
+							>
+								<option value="manual">Manual / Spaceship</option>
+								<option value="hetzner">Hetzner Cloud (API)</option>
+								<option value="contabo">Contabo (API)</option>
+							</select>
+						</div>
+						<div>
+							<Label>Supplier Plan Code (e.g. cx22 / V92)</Label>
+							<Input value={form.providerPlanCode} onChange={(e) => setForm({ ...form, providerPlanCode: e.target.value })} placeholder="cx22" />
+						</div>
+						<div>
+							<Label>Default Supplier Region (e.g. nbg1 / EU)</Label>
+							<Input value={form.providerRegion} onChange={(e) => setForm({ ...form, providerRegion: e.target.value })} placeholder="nbg1" />
+						</div>
+						<div className="flex items-center gap-2 pt-5">
+							<Checkbox checked={form.autoProvision} onCheckedChange={(v) => setForm({ ...form, autoProvision: Boolean(v) })} />
+							<Label>Auto-Provision on Payment</Label>
+						</div>
 						<div className="flex items-center gap-2 pt-1">
 							<Checkbox checked={form.backupsIncluded} onCheckedChange={(v) => setForm({ ...form, backupsIncluded: Boolean(v) })} />
 							<Label>Backups Included</Label>

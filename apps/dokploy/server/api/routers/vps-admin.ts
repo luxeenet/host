@@ -15,14 +15,20 @@ import * as schema from "@dokploy/server/db/schema";
 import {
 	activateVpsOrderOnPayment,
 	assignVpsToOrder,
+	autoProvisionPaidVpsOrder,
 	completeVpsOperation,
 	encryptVpsPassword,
 	failVpsOperation,
 	generateSecureRootPassword,
+	getVpsProvider,
+	getVpsProvidersSanitizedStatus,
 	isChecklistComplete,
 	isValidIpv4,
 	isValidIpv6,
 	issueOneTimeRevealToken,
+	reconcileVpsProviders,
+	updateContaboCredentials,
+	updateHetznerCredentials,
 	validateOrderTransition,
 	writeVpsAuditLog,
 } from "@dokploy/server";
@@ -136,6 +142,10 @@ export const vpsAdminRouter = createTRPCRouter({
 				isFeatured: z.boolean().default(false),
 				isAvailable: z.boolean().default(true),
 				sortOrder: z.number().int().default(10),
+				providerType: z.enum(["manual", "hetzner", "contabo"]).default("manual"),
+				providerPlanCode: z.string().nullable().optional(),
+				providerRegion: z.string().nullable().optional(),
+				autoProvision: z.boolean().default(false),
 				operatingSystems: z
 					.array(
 						z.object({
@@ -198,6 +208,10 @@ export const vpsAdminRouter = createTRPCRouter({
 				isFeatured: input.isFeatured,
 				isAvailable: input.isAvailable,
 				sortOrder: input.sortOrder,
+				providerType: input.providerType,
+				providerPlanCode: input.providerPlanCode ?? null,
+				providerRegion: input.providerRegion ?? null,
+				autoProvision: input.autoProvision,
 				updatedAt: new Date(),
 			};
 
@@ -902,6 +916,82 @@ export const vpsAdminRouter = createTRPCRouter({
 				summary: `Updated VPS setting "${input.key}"`,
 			});
 			return { success: true };
+		}),
+
+	// ─── Multi-Provider Adapter Configuration & Reconciliation ─
+
+	getProviderStatuses: platformAdminProcedure.query(async () => {
+		return getVpsProvidersSanitizedStatus();
+	}),
+
+	saveHetznerCredentials: platformAdminProcedure
+		.input(
+			z.object({
+				enabled: z.boolean().optional(),
+				apiToken: z.string().nullable().optional(),
+			}),
+		)
+		.mutation(async ({ ctx, input }) => {
+			const status = await updateHetznerCredentials(input);
+			await writeVpsAuditLog({
+				actorId: ctx.user.id,
+				actorEmail: ctx.user.email,
+				actorRole: ctx.user.role,
+				action: "vps.provider.hetzner_updated",
+				targetType: "vps_provider",
+				targetId: "hetzner",
+				summary: `Updated Hetzner Cloud provider config (enabled=${status.hetzner.enabled})`,
+			});
+			return status;
+		}),
+
+	saveContaboCredentials: platformAdminProcedure
+		.input(
+			z.object({
+				enabled: z.boolean().optional(),
+				clientId: z.string().nullable().optional(),
+				clientSecret: z.string().nullable().optional(),
+				apiUser: z.string().nullable().optional(),
+				apiPassword: z.string().nullable().optional(),
+			}),
+		)
+		.mutation(async ({ ctx, input }) => {
+			const status = await updateContaboCredentials(input);
+			await writeVpsAuditLog({
+				actorId: ctx.user.id,
+				actorEmail: ctx.user.email,
+				actorRole: ctx.user.role,
+				action: "vps.provider.contabo_updated",
+				targetType: "vps_provider",
+				targetId: "contabo",
+				summary: `Updated Contabo provider config (enabled=${status.contabo.enabled})`,
+			});
+			return status;
+		}),
+
+	testVpsProviderConnection: platformAdminProcedure
+		.input(z.object({ provider: z.enum(["manual", "hetzner", "contabo"]) }))
+		.mutation(async ({ input }) => {
+			return getVpsProvider(input.provider).testConnection();
+		}),
+
+	reconcileProviders: platformAdminProcedure.mutation(async ({ ctx }) => {
+		const report = await reconcileVpsProviders();
+		await writeVpsAuditLog({
+			actorId: ctx.user.id,
+			actorEmail: ctx.user.email,
+			actorRole: ctx.user.role,
+			action: "vps.provider.reconciled",
+			targetType: "vps_provider",
+			summary: `Ran VPS provider reconciliation across ${report.length} automated provider(s)`,
+		});
+		return report;
+	}),
+
+	retryAutoProvision: platformAdminProcedure
+		.input(z.object({ orderId: z.string().min(1) }))
+		.mutation(async ({ input }) => {
+			return autoProvisionPaidVpsOrder(input.orderId);
 		}),
 });
 

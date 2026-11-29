@@ -19,6 +19,7 @@ import { user as userTable } from "../db/schema/user";
 import { sendEmail } from "../verification/send-verification-email";
 import { getDokployUrl } from "./admin";
 import { writeVpsAuditLog } from "./vps-audit";
+import { autoProvisionPaidVpsOrder } from "./vps-providers/manager";
 
 export type VpsBillingCycleType =
 	| "monthly"
@@ -166,6 +167,13 @@ export async function activateVpsOrderOnPayment(params: {
 			}
 		} catch (err) {
 			console.error("[vps-billing] Failed to send payment email:", err);
+		}
+
+		// Trigger automated provider provisioning if the plan is configured for it
+		try {
+			await autoProvisionPaidVpsOrder(updated.id);
+		} catch (provErr) {
+			console.error("[vps-billing] Auto-provisioning trigger error:", provErr);
 		}
 	}
 

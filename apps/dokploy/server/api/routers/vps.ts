@@ -14,6 +14,7 @@ import {
 	activateVpsOrderOnPayment,
 	calculateVpsOrderAmounts,
 	consumeOneTimeRevealToken,
+	getProviderCapabilities,
 	issueOneTimeRevealToken,
 	queueVpsOperation,
 	SonicPesaService,
@@ -97,9 +98,7 @@ export const vpsRouter = createTRPCRouter({
 				billingCycle: z.enum(["monthly", "quarterly", "semiannual", "annual"]),
 				includeBackups: z.boolean().default(false),
 				termsAccepted: z.literal(true, {
-					errorMap: () => ({
-						message: "You must accept the VPS service terms to place an order.",
-					}),
+					message: "You must accept the VPS service terms to place an order.",
 				}),
 				idempotencyKey: z.string().min(8).max(128).optional(),
 			}),
@@ -445,6 +444,7 @@ export const vpsRouter = createTRPCRouter({
 				bandwidthGb: inst.infrastructure.bandwidthGb,
 				location: inst.infrastructure.location,
 				packageName: inst.plan.name,
+				capabilities: getProviderCapabilities(inst.infrastructure.provider),
 				supportedOperatingSystems: inst.plan.operatingSystems.filter((o) => o.isEnabled),
 				subscription: inst.subscription
 					? {

@@ -176,6 +176,14 @@ export const vpsPlans = pgTable("vps_plan", {
 	isFeatured: boolean("is_featured").notNull().default(false),
 	isAvailable: boolean("is_available").notNull().default(true),
 	sortOrder: integer("sort_order").notNull().default(0),
+	/** Supplier adapter type: "manual" (Spaceship/custom), "hetzner", or "contabo" */
+	providerType: text("provider_type").notNull().default("manual"),
+	/** Supplier-specific server type / product ID (e.g. "cx22" on Hetzner or "V92" on Contabo) */
+	providerPlanCode: text("provider_plan_code"),
+	/** Default supplier region/datacenter (e.g. "nbg1" on Hetzner or "EU" on Contabo) */
+	providerRegion: text("provider_region"),
+	/** If true and providerType != "manual", auto-provision via API upon verified payment */
+	autoProvision: boolean("auto_provision").notNull().default(false),
 	createdAt: timestamp("created_at").notNull().defaultNow(),
 	updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

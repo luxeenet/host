@@ -21,6 +21,7 @@ import { brand } from "@paas/branding";
 import { sendEmail } from "../verification/send-verification-email";
 import { getDokployUrl } from "./admin";
 import { writeVpsAuditLog } from "./vps-audit";
+import { getVpsProvider } from "./vps-providers/manager";
 
 export type VpsOrderStatusType =
 	| "pending_payment"
@@ -78,6 +79,7 @@ export async function queueVpsOperation(params: {
 }) {
 	const instance = await db.query.vpsInstances.findFirst({
 		where: eq(vpsInstances.id, params.vpsInstanceId),
+		with: { infrastructure: true },
 	});
 
 	if (!instance || instance.organizationId !== params.organizationId) {
@@ -105,6 +107,48 @@ export async function queueVpsOperation(params: {
 		return existing;
 	}
 
+	const provider = getVpsProvider(instance.infrastructure?.provider);
+	const providerServerId = instance.infrastructure?.providerServerId;
+	const canAutomate =
+		Boolean(providerServerId) &&
+		((params.operationType === "restart" && provider.capabilities.rebootInstance) ||
+			(params.operationType === "shutdown" && provider.capabilities.stopInstance) ||
+			(params.operationType === "power_on" && provider.capabilities.startInstance) ||
+			(params.operationType === "reinstall" && provider.capabilities.rebuildInstance));
+
+	let executionMode: "automated" | "admin_assisted" = "admin_assisted";
+	let opStatus: "queued" | "in_progress" | "completed" | "failed" = "queued";
+	let resultMessage: string | null = null;
+
+	if (canAutomate && providerServerId) {
+		executionMode = "automated";
+		try {
+			const opRes =
+				params.operationType === "restart"
+					? await provider.rebootInstance(providerServerId)
+					: params.operationType === "shutdown"
+						? await provider.stopInstance(providerServerId)
+						: params.operationType === "power_on"
+							? await provider.startInstance(providerServerId)
+							: await provider.rebuildInstance({
+									providerId: providerServerId,
+									osImage: String(params.payload?.osKey || "ubuntu-24.04"),
+								});
+
+			opStatus =
+				opRes.status === "completed"
+					? "completed"
+					: opRes.status === "failed"
+						? "failed"
+						: "in_progress";
+			resultMessage = opRes.message ?? `Dispatched via automated provider (${opRes.status})`;
+		} catch (err) {
+			opStatus = "failed";
+			resultMessage =
+				err instanceof Error ? err.message : "Automated provider operation failed.";
+		}
+	}
+
 	const [op] = await db
 		.insert(vpsOperations)
 		.values({
@@ -113,8 +157,9 @@ export async function queueVpsOperation(params: {
 			organizationId: instance.organizationId,
 			requestedBy: params.requestedBy,
 			operationType: params.operationType,
-			executionMode: "admin_assisted",
-			status: "queued",
+			executionMode,
+			status: opStatus,
+			resultMessage,
 			payload: params.payload ?? null,
 			idempotencyKey: key,
 		})

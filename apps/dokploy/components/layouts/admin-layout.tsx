@@ -42,6 +42,7 @@ export const ADMIN_NAV_ITEMS = [
 	{ label: "VPS Instances", icon: Server, href: "/admin/vps/instances" },
 	{ label: "VPS Packages", icon: Zap, href: "/admin/vps/packages" },
 	{ label: "VPS Audit & Settings", icon: ShieldCheck, href: "/admin/vps/audit" },
+	{ label: "Domain Reseller", icon: Globe, href: "/admin/domains" },
 	{ label: "Cloudflare for SaaS", icon: Cloud, href: "/admin#cloudflare-saas" },
 	{ label: "Web Server Settings", icon: Settings, href: "/dashboard/settings/server" },
 	{ label: "Platform Control", icon: ShieldCheck, href: "/dashboard/home" },

@@ -68,6 +68,9 @@ import { customerStorageRouter } from "./routers/customer-storage";
 // ─── HatDot VPS Hosting Module ────────────────────────────────
 import { vpsRouter } from "./routers/vps";
 import { vpsAdminRouter } from "./routers/vps-admin";
+// ─── HatDot Domain Reseller Module ────────────────────────────
+import { domainResellerRouter } from "./routers/domain-reseller";
+import { domainResellerAdminRouter } from "./routers/domain-reseller-admin";
 /**
  * This is the primary router for your server.
  *
@@ -144,6 +147,9 @@ export const appRouter = createTRPCRouter({
 	// ─── HatDot VPS Hosting Module ──────────────────────────────
 	vps: vpsRouter,
 	vpsAdmin: vpsAdminRouter,
+	// ─── HatDot Domain Reseller Module ──────────────────────────
+	domainReseller: domainResellerRouter,
+	domainResellerAdmin: domainResellerAdminRouter,
 });
 
 // export type definition of API

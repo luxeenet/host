@@ -59,3 +59,5 @@ export * from "./backup-storage";
 export * from "./integration-setting";
 // ─── HatDot VPS Hosting Module ──────────────────────────────────
 export * from "./vps";
+// ─── HatDot Domain Reseller Module (Spaceship API) ─────────────
+export * from "./domain-reseller";

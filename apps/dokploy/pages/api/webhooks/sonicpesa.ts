@@ -16,7 +16,11 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { db } from "@dokploy/server/db";
 import * as schema from "@dokploy/server/db/schema";
 import { activateSubscriptionOnPayment } from "@dokploy/server/services/billing-cycle";
-import { activateVpsOrderOnPayment, getSonicPesaResolvedCredentials } from "@dokploy/server";
+import {
+	activateVpsOrderOnPayment,
+	fulfillDomainOrderOnPayment,
+	getSonicPesaResolvedCredentials,
+} from "@dokploy/server";
 
 export const config = {
 	api: {
@@ -138,6 +142,41 @@ export default async function handler(
 							updatedAt: new Date(),
 						})
 						.where(eq(schema.vpsOrders.id, vpsOrder.id));
+				}
+				return res.status(200).json({ status: "success", message: "Accepted" });
+			}
+
+			// Check if this payment belongs to a HatDot Domain Reseller order
+			const domainOrder = await db.query.domainOrders.findFirst({
+				where: eq(schema.domainOrders.paymentReference, orderId),
+			});
+			if (domainOrder) {
+				if (
+					eventType === "payment.success" ||
+					paymentStatus === "SUCCESS" ||
+					paymentStatus === "COMPLETED"
+				) {
+					await fulfillDomainOrderOnPayment({
+						orderId: domainOrder.id,
+						providerTransactionId: body.transid ?? body.reference ?? undefined,
+					});
+					console.log(
+						`[sonicpesa-webhook] Domain Order ${domainOrder.orderNumber} (${domainOrder.domainName}) fulfilled.`,
+					);
+				} else if (
+					paymentStatus === "CANCELLED" ||
+					paymentStatus === "USERCANCELLED" ||
+					paymentStatus === "REJECTED" ||
+					paymentStatus === "FAILED"
+				) {
+					await db
+						.update(schema.domainOrders)
+						.set({
+							status: "failed",
+							failureReason: `Gateway status: ${paymentStatus}`,
+							updatedAt: new Date(),
+						})
+						.where(eq(schema.domainOrders.id, domainOrder.id));
 				}
 				return res.status(200).json({ status: "success", message: "Accepted" });
 			}

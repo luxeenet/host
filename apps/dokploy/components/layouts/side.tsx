@@ -210,6 +210,25 @@ export const MENU: Menu = {
 		},
 		{
 			isSingle: false,
+			title: "Domain Store",
+			icon: Globe,
+			items: [
+				{
+					isSingle: true,
+					title: "Buy Domain",
+					url: "/dashboard/domains/register",
+					icon: Globe,
+				},
+				{
+					isSingle: true,
+					title: "My Domains",
+					url: "/dashboard/domains/manage",
+					icon: ClipboardList,
+				},
+			],
+		},
+		{
+			isSingle: false,
 			title: "VPS Hosting",
 			icon: Server,
 			items: [

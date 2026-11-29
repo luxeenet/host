@@ -1,4 +1,4 @@
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 import type { GetServerSidePropsContext } from "next";
 import Head from "next/head";
 import { toast } from "sonner";
@@ -37,25 +37,63 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/utils/api";
 
+const RESELLER_CO_TZ_SUPPORTED_TLDS = [
+	"co.tz",
+	"tz",
+	"or.tz",
+	"ac.tz",
+	"go.tz",
+	"ne.tz",
+	"me.tz",
+	"sc.tz",
+	"tv.tz",
+	"africa",
+	"co.ke",
+	"co.za",
+	"com",
+	"net",
+	"org",
+];
+
 export default function AdminDomainResellerPage() {
+	// Spaceship state
 	const [apiKeyInput, setApiKeyInput] = useState("");
 	const [apiSecretInput, setApiSecretInput] = useState("");
 	const [baseUrlInput, setBaseUrlInput] = useState("https://spaceship.dev/api");
 	const [enabledInput, setEnabledInput] = useState(true);
 
-	// Pricing rule form
+	// Reseller.co.tz state
+	const [rctEnabled, setRctEnabled] = useState(true);
+	const [rctApiKey, setRctApiKey] = useState("");
+	const [rctBaseUrl, setRctBaseUrl] = useState("https://reseller.co.tz/api/v1");
+	const [rctNs1, setRctNs1] = useState("ns1.reseller.co.tz");
+	const [rctNs2, setRctNs2] = useState("ns2.reseller.co.tz");
+	const [defaultProvider, setDefaultProvider] = useState<"spaceship" | "reseller_co_tz">("spaceship");
+
+	// Pricing & routing rule form
 	const [ruleTld, setRuleTld] = useState("*");
+	const [ruleProvider, setRuleProvider] = useState<"spaceship" | "reseller_co_tz">("spaceship");
 	const [markupPercent, setMarkupPercent] = useState("20");
 	const [fixedMarkupUsd, setFixedMarkupUsd] = useState("2");
 	const [usdToTzsRate, setUsdToTzsRate] = useState("2700");
 	const [ruleCurrency, setRuleCurrency] = useState<"TZS" | "USD">("TZS");
-	const [ruleEnabled, setRuleEnabled] = useState(true);
 
 	const configQuery = api.domainResellerAdmin.getSpaceshipConfigStatus.useQuery();
+	const rctQuery = api.domainResellerAdmin.getResellerCoTzConfigStatus.useQuery();
 	const rulesQuery = api.domainResellerAdmin.getPricingRules.useQuery();
 	const ordersQuery = api.domainResellerAdmin.listAllOrders.useQuery();
 	const domainsQuery = api.domainResellerAdmin.listAllDomains.useQuery();
 	const auditQuery = api.domainResellerAdmin.listAuditLogs.useQuery();
+
+	useEffect(() => {
+		if (rctQuery.data) {
+			setRctEnabled(rctQuery.data.enabled);
+			setRctBaseUrl(rctQuery.data.baseUrl);
+			setRctNs1(rctQuery.data.defaultNs1);
+			setRctNs2(rctQuery.data.defaultNs2);
+			setDefaultProvider(rctQuery.data.defaultDomainProvider);
+		}
+	}, [rctQuery.data]);
 
 	const saveCreds = api.domainResellerAdmin.saveSpaceshipCredentials.useMutation({
 		onSuccess: () => {
@@ -75,9 +113,34 @@ export default function AdminDomainResellerPage() {
 		onError: (e) => toast.error(e.message),
 	});
 
+	const saveRctCreds = api.domainResellerAdmin.saveResellerCoTzCredentials.useMutation({
+		onSuccess: () => {
+			toast.success("Reseller.co.tz API credentials encrypted and saved.");
+			setRctApiKey("");
+			void rctQuery.refetch();
+		},
+		onError: (e) => toast.error(e.message),
+	});
+
+	const testRctConn = api.domainResellerAdmin.testResellerCoTzConnection.useMutation({
+		onSuccess: (res) => {
+			if (res.success) toast.success(`${res.message} (${res.latencyMs}ms)`);
+			else toast.error(res.message);
+		},
+		onError: (e) => toast.error(e.message),
+	});
+
+	const saveDefaultProvider = api.domainResellerAdmin.setDefaultDomainProvider.useMutation({
+		onSuccess: (res) => {
+			toast.success(`Default domain registrar set to ${res.provider}.`);
+			void rctQuery.refetch();
+		},
+		onError: (e) => toast.error(e.message),
+	});
+
 	const saveRule = api.domainResellerAdmin.savePricingRule.useMutation({
 		onSuccess: () => {
-			toast.success("Domain pricing rule saved.");
+			toast.success("Domain pricing & routing rule saved.");
 			void rulesQuery.refetch();
 		},
 		onError: (e) => toast.error(e.message),
@@ -92,6 +155,17 @@ export default function AdminDomainResellerPage() {
 		onError: (e) => toast.error(e.message),
 	});
 
+	const runSync = api.domainResellerAdmin.runSyncAndReconciliation.useMutation({
+		onSuccess: (rep) => {
+			toast.success(
+				`Synced ${rep.syncedCount} domain(s), ${rep.expiringSoon.length} expiring soon, ${rep.untrackedAtResellerCoTz.length} untracked at Reseller.co.tz.`,
+			);
+			void domainsQuery.refetch();
+			void auditQuery.refetch();
+		},
+		onError: (e) => toast.error(e.message),
+	});
+
 	return (
 		<>
 			<Head>
@@ -102,30 +176,55 @@ export default function AdminDomainResellerPage() {
 					<div>
 						<h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
 							<Globe className="size-6 text-primary" />
-							Domain Reseller (Spaceship API)
+							Domain Reseller (Multi-Registrar)
 						</h1>
 						<p className="text-sm text-muted-foreground mt-1">
-							Configure encrypted Spaceship credentials, retail TLD markups, and monitor domain orders.
+							Configure Spaceship & Reseller.co.tz credentials, TLD routing, markups, and domain reconciliation.
 						</p>
 					</div>
-					<Button
-						variant="outline"
-						disabled={testConn.isPending}
-						onClick={() => testConn.mutate()}
-					>
-						{testConn.isPending ? (
-							<Loader2 className="mr-2 size-4 animate-spin" />
-						) : (
-							<Zap className="mr-2 size-4" />
-						)}
-						Test Spaceship Connection
-					</Button>
+					<div className="flex flex-wrap gap-2">
+						<Button
+							variant="outline"
+							disabled={testConn.isPending}
+							onClick={() => testConn.mutate()}
+						>
+							{testConn.isPending ? (
+								<Loader2 className="mr-2 size-4 animate-spin" />
+							) : (
+								<Zap className="mr-2 size-4" />
+							)}
+							Test Spaceship
+						</Button>
+						<Button
+							variant="outline"
+							disabled={testRctConn.isPending}
+							onClick={() => testRctConn.mutate()}
+						>
+							{testRctConn.isPending ? (
+								<Loader2 className="mr-2 size-4 animate-spin" />
+							) : (
+								<Zap className="mr-2 size-4" />
+							)}
+							Test Reseller.co.tz
+						</Button>
+						<Button
+							disabled={runSync.isPending}
+							onClick={() => runSync.mutate()}
+						>
+							{runSync.isPending ? (
+								<Loader2 className="mr-2 size-4 animate-spin" />
+							) : (
+								<RefreshCw className="mr-2 size-4" />
+							)}
+							Sync & Reconcile
+						</Button>
+					</div>
 				</div>
 
 				<Tabs defaultValue="credentials">
 					<TabsList>
-						<TabsTrigger value="credentials">API Credentials</TabsTrigger>
-						<TabsTrigger value="pricing">Pricing & Markups</TabsTrigger>
+						<TabsTrigger value="credentials">Registrar Providers</TabsTrigger>
+						<TabsTrigger value="pricing">Pricing & TLD Routing</TabsTrigger>
 						<TabsTrigger value="orders">
 							Orders ({ordersQuery.data?.length ?? 0})
 						</TabsTrigger>
@@ -136,7 +235,101 @@ export default function AdminDomainResellerPage() {
 					</TabsList>
 
 					{/* Credentials Tab */}
-					<TabsContent value="credentials" className="mt-4">
+					<TabsContent value="credentials" className="mt-4 space-y-4">
+						{/* Reseller.co.tz Card */}
+						<Card>
+							<CardHeader>
+								<CardTitle className="text-base flex items-center gap-2">
+									<KeyRound className="size-4 text-primary" />
+									Reseller.co.tz API Credentials (`X-API-KEY`)
+								</CardTitle>
+								<CardDescription>
+									Tanzanian (.co.tz, .tz, .or.tz, .ac.tz) & African/global domain registrar. Requires server IP whitelisting in the Reseller.co.tz portal.
+								</CardDescription>
+							</CardHeader>
+							<CardContent className="space-y-4">
+								{rctQuery.data && (
+									<div className="rounded-lg border p-3 bg-muted/30 flex flex-wrap items-center gap-2 text-xs">
+										<Badge variant={rctQuery.data.hasApiKey ? "default" : "secondary"}>
+											Key: {rctQuery.data.hasApiKey ? rctQuery.data.maskedApiKey : "Not set"}
+										</Badge>
+										<Badge variant="outline">Source: {rctQuery.data.source}</Badge>
+										{rctQuery.data.outboundIpHint && (
+											<Badge variant="outline">
+												Outbound IP to Whitelist: {rctQuery.data.outboundIpHint}
+											</Badge>
+										)}
+									</div>
+								)}
+
+								<div className="flex items-center justify-between max-w-md">
+									<Label>Enable Reseller.co.tz</Label>
+									<Switch checked={rctEnabled} onCheckedChange={setRctEnabled} />
+								</div>
+
+								<div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl">
+									<div>
+										<Label className="text-xs">X-API-KEY (leave blank to keep existing)</Label>
+										<Input
+											type="password"
+											placeholder="Enter Reseller.co.tz API key"
+											value={rctApiKey}
+											onChange={(e) => setRctApiKey(e.target.value)}
+										/>
+									</div>
+									<div>
+										<Label className="text-xs">API Base URL</Label>
+										<Input
+											value={rctBaseUrl}
+											onChange={(e) => setRctBaseUrl(e.target.value)}
+										/>
+									</div>
+									<div>
+										<Label className="text-xs">Default Nameserver 1</Label>
+										<Input
+											value={rctNs1}
+											onChange={(e) => setRctNs1(e.target.value)}
+										/>
+									</div>
+									<div>
+										<Label className="text-xs">Default Nameserver 2</Label>
+										<Input
+											value={rctNs2}
+											onChange={(e) => setRctNs2(e.target.value)}
+										/>
+									</div>
+								</div>
+
+								<div className="space-y-1.5">
+									<Label className="text-xs text-muted-foreground">Supported TLDs</Label>
+									<div className="flex flex-wrap gap-1.5">
+										{RESELLER_CO_TZ_SUPPORTED_TLDS.map((t) => (
+											<Badge key={t} variant="outline" className="text-[11px]">
+												.{t}
+											</Badge>
+										))}
+									</div>
+								</div>
+
+								<Button
+									disabled={saveRctCreds.isPending}
+									onClick={() =>
+										saveRctCreds.mutate({
+											enabled: rctEnabled,
+											apiKey: rctApiKey.trim() ? rctApiKey.trim() : undefined,
+											baseUrl: rctBaseUrl.trim() || undefined,
+											defaultNs1: rctNs1.trim() || undefined,
+											defaultNs2: rctNs2.trim() || undefined,
+										})
+									}
+								>
+									<Save className="mr-2 size-4" />
+									Save Reseller.co.tz Credentials
+								</Button>
+							</CardContent>
+						</Card>
+
+						{/* Spaceship Card */}
 						<Card>
 							<CardHeader>
 								<CardTitle className="text-base flex items-center gap-2">
@@ -161,7 +354,7 @@ export default function AdminDomainResellerPage() {
 								)}
 
 								<div className="flex items-center justify-between max-w-md">
-									<Label>Enable Domain Reseller</Label>
+									<Label>Enable Spaceship</Label>
 									<Switch checked={enabledInput} onCheckedChange={setEnabledInput} />
 								</div>
 
@@ -205,25 +398,69 @@ export default function AdminDomainResellerPage() {
 									}
 								>
 									<Save className="mr-2 size-4" />
-									Save Encrypted Credentials
+									Save Spaceship Credentials
 								</Button>
 							</CardContent>
 						</Card>
 					</TabsContent>
 
-					{/* Pricing Rules Tab */}
+					{/* Pricing & Routing Rules Tab */}
 					<TabsContent value="pricing" className="mt-4 space-y-4">
 						<Card>
 							<CardHeader>
-								<CardTitle className="text-base">Add / Update TLD Markup Rule</CardTitle>
+								<CardTitle className="text-base">Default Fallback Registrar</CardTitle>
 								<CardDescription>
-									Use &quot;*&quot; for the global default rule or specify a TLD (e.g. com, io, net).
+									Used when no exact TLD rule matches (note: .tz domains route to Reseller.co.tz automatically unless overridden by an exact TLD rule).
 								</CardDescription>
 							</CardHeader>
-							<CardContent className="grid grid-cols-2 sm:grid-cols-6 gap-3 items-end">
+							<CardContent className="flex flex-wrap items-center gap-3">
+								<Select
+									value={defaultProvider}
+									onValueChange={(v) => setDefaultProvider(v as "spaceship" | "reseller_co_tz")}
+								>
+									<SelectTrigger className="w-60">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="spaceship">Spaceship</SelectItem>
+										<SelectItem value="reseller_co_tz">Reseller.co.tz</SelectItem>
+									</SelectContent>
+								</Select>
+								<Button
+									disabled={saveDefaultProvider.isPending}
+									onClick={() => saveDefaultProvider.mutate({ provider: defaultProvider })}
+								>
+									Save Default Provider
+								</Button>
+							</CardContent>
+						</Card>
+
+						<Card>
+							<CardHeader>
+								<CardTitle className="text-base">Add / Update TLD Routing & Markup Rule</CardTitle>
+								<CardDescription>
+									Assign each extension (e.g. co.tz, tz, com, io, or * for global default) to Spaceship or Reseller.co.tz and set retail markup.
+								</CardDescription>
+							</CardHeader>
+							<CardContent className="grid grid-cols-2 sm:grid-cols-7 gap-3 items-end">
 								<div>
 									<Label className="text-xs">TLD</Label>
 									<Input value={ruleTld} onChange={(e) => setRuleTld(e.target.value)} />
+								</div>
+								<div>
+									<Label className="text-xs">Provider</Label>
+									<Select
+										value={ruleProvider}
+										onValueChange={(v) => setRuleProvider(v as "spaceship" | "reseller_co_tz")}
+									>
+										<SelectTrigger>
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											<SelectItem value="spaceship">Spaceship</SelectItem>
+											<SelectItem value="reseller_co_tz">Reseller.co.tz</SelectItem>
+										</SelectContent>
+									</Select>
 								</div>
 								<div>
 									<Label className="text-xs">Markup %</Label>
@@ -257,11 +494,12 @@ export default function AdminDomainResellerPage() {
 									onClick={() =>
 										saveRule.mutate({
 											tld: ruleTld,
+											provider: ruleProvider,
 											markupPercent: Number(markupPercent) || 0,
 											fixedMarkupUsd: Number(fixedMarkupUsd) || 0,
 											usdToTzsRate: Number(usdToTzsRate) || 2700,
 											currency: ruleCurrency,
-											isEnabled: ruleEnabled,
+											isEnabled: true,
 										})
 									}
 								>
@@ -272,13 +510,14 @@ export default function AdminDomainResellerPage() {
 
 						<Card>
 							<CardHeader>
-								<CardTitle className="text-base">Configured Pricing Rules</CardTitle>
+								<CardTitle className="text-base">Configured TLD Routing & Pricing Rules</CardTitle>
 							</CardHeader>
 							<CardContent className="divide-y divide-border">
 								{rulesQuery.data?.map((r) => (
-									<div key={r.id} className="py-3 flex items-center justify-between text-sm">
-										<div className="flex items-center gap-2">
+									<div key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+										<div className="flex items-center gap-2 flex-wrap">
 											<Badge variant="outline">{r.tld === "*" ? "Global (*)" : `.${r.tld}`}</Badge>
+											<Badge variant="secondary">{r.provider}</Badge>
 											<span>
 												+{r.markupPercent}% + ${r.fixedMarkupUsd} USD (Rate: {r.usdToTzsRate}{" "}
 												{r.currency}/USD)
@@ -306,16 +545,17 @@ export default function AdminDomainResellerPage() {
 										className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
 									>
 										<div>
-											<div className="flex items-center gap-2">
+											<div className="flex items-center gap-2 flex-wrap">
 												<span className="font-semibold">{o.domainName}</span>
 												<Badge variant="outline">{o.orderType}</Badge>
+												<Badge variant="secondary">{o.provider}</Badge>
 												<Badge variant={o.status === "active" ? "default" : "secondary"}>
 													{o.status}
 												</Badge>
 											</div>
 											<p className="text-xs text-muted-foreground mt-0.5">
 												{o.orderNumber} • Retail: {formatCurrency(Number(o.retailAmount), o.currency)} •
-												Wholesale: ${o.wholesaleAmountUsd} USD
+												Wholesale: {o.wholesaleAmount ?? o.wholesaleAmountUsd} {o.wholesaleCurrency}
 											</p>
 											{o.failureReason && (
 												<p className="text-xs text-destructive mt-0.5">{o.failureReason}</p>
@@ -348,9 +588,13 @@ export default function AdminDomainResellerPage() {
 								{domainsQuery.data?.map((d) => (
 									<div key={d.id} className="py-3 flex items-center justify-between text-sm">
 										<div>
-											<span className="font-semibold">{d.domainName}</span>
+											<div className="flex items-center gap-2">
+												<span className="font-semibold">{d.domainName}</span>
+												<Badge variant="secondary">{d.provider}</Badge>
+											</div>
 											<p className="text-xs text-muted-foreground">
-												Org: {d.organizationId} • NS: {d.nameserverProvider}
+												Org: {d.organizationId} • NS: {d.nameserverProvider} • Last Synced:{" "}
+												{d.lastSyncedAt ? new Date(d.lastSyncedAt).toLocaleString() : "Never"}
 											</p>
 										</div>
 										<Badge>{d.status}</Badge>
@@ -407,4 +651,3 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
 	}
 	return { props: {} };
 }
-

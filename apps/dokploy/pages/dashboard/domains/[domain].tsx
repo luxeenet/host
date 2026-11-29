@@ -138,6 +138,14 @@ export default function SingleDomainManagePage() {
 		onError: (e) => toast.error(e.message),
 	});
 
+	const provisionDns = api.domainReseller.provisionDns.useMutation({
+		onSuccess: () => {
+			toast.success("Managed DNS enabled for this domain.");
+			void dnsQuery.refetch();
+		},
+		onError: (e) => toast.error(e.message),
+	});
+
 	const handleAddDnsRecord = (e: React.FormEvent) => {
 		e.preventDefault();
 		if (!recName.trim() || !recValue.trim()) {
@@ -166,6 +174,7 @@ export default function SingleDomainManagePage() {
 	};
 
 	const domain = detailsQuery.data?.domain;
+	const capabilities = detailsQuery.data?.capabilities;
 
 	return (
 		<>
@@ -217,11 +226,30 @@ export default function SingleDomainManagePage() {
 
 					{/* DNS Records Tab */}
 					<TabsContent value="dns" className="space-y-4 mt-4">
+						{capabilities?.supportsDnsProvisioningToggle && dnsQuery.data && !dnsQuery.data.dnsActive && (
+							<Card className="border-amber-500/40">
+								<CardContent className="pt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+									<div className="text-sm">
+										<p className="font-medium">Managed DNS is not enabled for this domain yet.</p>
+										<p className="text-xs text-muted-foreground">
+											Enable free Managed DNS to add or edit A, AAAA, CNAME, MX, and TXT records here.
+										</p>
+									</div>
+									<Button
+										disabled={provisionDns.isPending}
+										onClick={() => provisionDns.mutate({ domainName: domainParam })}
+									>
+										{provisionDns.isPending && <Loader2 className="mr-2 size-4 animate-spin" />}
+										Enable Managed DNS
+									</Button>
+								</CardContent>
+							</Card>
+						)}
 						<Card>
 							<CardHeader>
 								<CardTitle className="text-base">Add / Update DNS Record</CardTitle>
 								<CardDescription>
-									Changes apply immediately when using Spaceship Basic DNS nameservers.
+									Changes apply immediately when using HatDot Managed DNS nameservers.
 								</CardDescription>
 							</CardHeader>
 							<CardContent>
@@ -285,15 +313,6 @@ export default function SingleDomainManagePage() {
 								) : (
 									<div className="divide-y divide-border">
 										{dnsQuery.data.items.map((rec, idx) => {
-											const displayVal =
-												rec.address ||
-												rec.cname ||
-												rec.exchange ||
-												rec.nameserver ||
-												rec.value ||
-												rec.aliasName ||
-												rec.pointer ||
-												"";
 											return (
 												<div
 													key={`${rec.type}-${rec.name}-${idx}`}
@@ -305,7 +324,7 @@ export default function SingleDomainManagePage() {
 														</Badge>
 														<span className="font-mono font-medium shrink-0">{rec.name}</span>
 														<span className="font-mono text-muted-foreground truncate">
-															{displayVal}
+															{rec.value}
 														</span>
 													</div>
 													<div className="flex items-center gap-2 shrink-0">
@@ -408,7 +427,7 @@ export default function SingleDomainManagePage() {
 									</div>
 									<Switch
 										checked={Boolean(domain?.autoRenew)}
-										disabled={updateAutorenew.isPending}
+										disabled={updateAutorenew.isPending || capabilities?.supportsAutoRenewToggle === false}
 										onCheckedChange={(checked) =>
 											updateAutorenew.mutate({
 												domainName: domainParam,
@@ -422,12 +441,14 @@ export default function SingleDomainManagePage() {
 									<div>
 										<div className="font-medium text-sm">WHOIS Privacy Protection</div>
 										<div className="text-xs text-muted-foreground">
-											Mask personal WHOIS contact information
+											{capabilities?.supportsPrivacy === false
+												? "Not supported for this domain extension (e.g. .tz)"
+												: "Mask personal WHOIS contact information"}
 										</div>
 									</div>
 									<Switch
 										checked={domain?.privacyLevel === "high"}
-										disabled={updatePrivacy.isPending}
+										disabled={updatePrivacy.isPending || capabilities?.supportsPrivacy === false}
 										onCheckedChange={(checked) =>
 											updatePrivacy.mutate({
 												domainName: domainParam,

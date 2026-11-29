@@ -1,11 +1,11 @@
 /**
- * HatDot Domain Reseller Service
+ * HatDot Unified Domain Registrar Service
  *
- * Orchestrates domain search & availability, server-side retail pricing with
- * configurable TLD markups, WHOIS contact syncing, SonicPesa payment initiation,
- * idempotent Spaceship order fulfillment, and customer domain lifecycle management.
+ * Provider-independent domain registration, renewal, transfer, pricing,
+ * payment verification, idempotent fulfillment, and background synchronization
+ * across Spaceship and Reseller.co.tz.
  */
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { brand } from "@paas/branding";
 import { db } from "../db";
@@ -21,22 +21,36 @@ import { decryptValue, encryptValue } from "../lib/encryption";
 import { sendEmail } from "../verification/send-verification-email";
 import { SonicPesaService } from "./sonicpesa";
 import {
+	DomainProviderResolver,
+	extractDomainTld,
+} from "./domain-providers/resolver";
+import type {
+	DomainRegistrarId,
+	RegistrarContactInput,
+} from "./domain-providers/types";
+import {
 	checkDomainsAvailability,
 	createSpaceshipContact,
 	getDomainPricing,
-	getSpaceshipAsyncOperation,
 	getSpaceshipDomainInfo,
-	registerSpaceshipDomain,
-	renewSpaceshipDomain,
-	SpaceshipApiError,
-	transferSpaceshipDomain,
-	type DomainAvailabilityResult,
 } from "./spaceship-client";
 
-const POPULAR_SEARCH_TLDS = ["com", "io", "net", "org", "co", "dev", "app", "xyz"];
+const POPULAR_SEARCH_TLDS = [
+	"co.tz",
+	"tz",
+	"com",
+	"io",
+	"net",
+	"org",
+	"co",
+	"dev",
+	"app",
+	"xyz",
+];
 
 const DEFAULT_PRICING_RULE = {
 	tld: "*",
+	provider: "spaceship" as DomainRegistrarId,
 	markupPercent: 20,
 	fixedMarkupUsd: 2.0,
 	usdToTzsRate: 2700,
@@ -48,7 +62,7 @@ export interface DomainSearchResultItem {
 	domain: string;
 	tld: string;
 	available: boolean;
-	result: DomainAvailabilityResult;
+	result: string;
 	isPremium: boolean;
 	retailAmount: number;
 	currency: string;
@@ -67,18 +81,11 @@ export function normalizeDomainName(input: string): string {
 }
 
 export function extractTld(domainName: string): string {
-	const normalized = normalizeDomainName(domainName);
-	const parts = normalized.split(".");
-	if (parts.length < 2) return "";
-	if (parts.length >= 3 && ["co", "com", "org", "net", "ac"].includes(parts[parts.length - 2] ?? "")) {
-		return `${parts[parts.length - 2]}.${parts[parts.length - 1]}`;
-	}
-	return parts[parts.length - 1] ?? "";
+	return extractDomainTld(domainName);
 }
 
 /**
  * Formats phone numbers to Spaceship's strict `^\+\d{1,3}\.\d{4,}$` pattern.
- * Example: "+255 712 345 678" -> "+255.712345678", "0712345678" -> "+255.712345678".
  */
 export function normalizeSpaceshipPhone(
 	rawPhone: string,
@@ -96,7 +103,6 @@ export function normalizeSpaceshipPhone(
 	}
 
 	if (trimmed.startsWith("+")) {
-		// Split 1-3 digit country code heuristically (prefer 3, then 2, then 1 if total >= 8)
 		for (const cc of ["255", "254", "256", "250", "44", "1"]) {
 			if (digitsOnly.startsWith(cc) && digitsOnly.length - cc.length >= 4) {
 				return `+${cc}.${digitsOnly.slice(cc.length)}`;
@@ -118,7 +124,9 @@ export function normalizeSpaceshipPhone(
 }
 
 export function computeRetailDomainPrice(params: {
-	wholesaleUsd: number;
+	wholesaleUsd?: number;
+	wholesaleAmount?: number;
+	wholesaleCurrency?: "USD" | "TZS";
 	markupPercent: number;
 	fixedMarkupUsd: number;
 	usdToTzsRate: number;
@@ -128,13 +136,34 @@ export function computeRetailDomainPrice(params: {
 	retailUsd: number;
 	currency: string;
 } {
-	const currency = (params.currency || "TZS").toUpperCase();
-	const safeWholesale = Math.max(0, Number(params.wholesaleUsd) || 0);
-	const retailUsd =
-		safeWholesale * (1 + Math.max(0, params.markupPercent) / 100) +
-		Math.max(0, params.fixedMarkupUsd);
+	const targetCurrency = (params.currency || "TZS").toUpperCase();
+	const sourceCurrency = params.wholesaleCurrency || "USD";
+	const rawWholesale = Math.max(
+		0,
+		Number(params.wholesaleAmount ?? params.wholesaleUsd) || 0,
+	);
+	const rate = Math.max(1, params.usdToTzsRate || 2700);
+	const markupMultiplier = 1 + Math.max(0, params.markupPercent) / 100;
 
-	if (currency === "USD") {
+	if (sourceCurrency === "TZS") {
+		const fixedTzs = Math.max(0, params.fixedMarkupUsd) * rate;
+		const retailTzsRaw = rawWholesale * markupMultiplier + fixedTzs;
+		if (targetCurrency === "USD") {
+			const usd = Math.ceil((retailTzsRaw / rate) * 100) / 100;
+			return { retailAmount: usd, retailUsd: usd, currency: "USD" };
+		}
+		const roundedTzs = Math.ceil(retailTzsRaw / 100) * 100;
+		return {
+			retailAmount: roundedTzs,
+			retailUsd: Math.ceil((roundedTzs / rate) * 100) / 100,
+			currency: targetCurrency,
+		};
+	}
+
+	const retailUsd =
+		rawWholesale * markupMultiplier + Math.max(0, params.fixedMarkupUsd);
+
+	if (targetCurrency === "USD") {
 		return {
 			retailAmount: Math.ceil(retailUsd * 100) / 100,
 			retailUsd: Math.ceil(retailUsd * 100) / 100,
@@ -142,13 +171,12 @@ export function computeRetailDomainPrice(params: {
 		};
 	}
 
-	// Round up to nearest 100 TZS for clean retail display & mobile money checkout
-	const rawTzs = retailUsd * Math.max(1, params.usdToTzsRate);
+	const rawTzs = retailUsd * rate;
 	const roundedTzs = Math.ceil(rawTzs / 100) * 100;
 	return {
 		retailAmount: roundedTzs,
 		retailUsd: Math.ceil(retailUsd * 100) / 100,
-		currency,
+		currency: targetCurrency,
 	};
 }
 
@@ -172,6 +200,7 @@ export async function getEffectivePricingRule(tld: string) {
 
 	return {
 		tld: fallback.tld,
+		provider: (fallback.provider as DomainRegistrarId) || "spaceship",
 		markupPercent: Number(fallback.markupPercent),
 		fixedMarkupUsd: Number(fallback.fixedMarkupUsd),
 		usdToTzsRate: Number(fallback.usdToTzsRate),
@@ -209,36 +238,6 @@ export async function writeDomainAuditLog(params: {
 	}
 }
 
-function extractWholesalePriceForYears(
-	entries: Array<{
-		period: { value: number; unit: string };
-		priceInDefaultCurrency: { finalPrice: { amount: string; currency: string } };
-	}> | undefined,
-	years: number,
-): number | null {
-	if (!entries || entries.length === 0) return null;
-	const exact = entries.find(
-		(e) => e.period?.unit?.toLowerCase().startsWith("year") && e.period.value === years,
-	);
-	if (exact) {
-		const n = Number(exact.priceInDefaultCurrency?.finalPrice?.amount);
-		return Number.isFinite(n) ? n : null;
-	}
-	const oneYear = entries.find(
-		(e) => e.period?.unit?.toLowerCase().startsWith("year") && e.period.value === 1,
-	);
-	if (oneYear) {
-		const n = Number(oneYear.priceInDefaultCurrency?.finalPrice?.amount);
-		return Number.isFinite(n) ? n * years : null;
-	}
-	const first = entries[0];
-	if (first) {
-		const n = Number(first.priceInDefaultCurrency?.finalPrice?.amount);
-		return Number.isFinite(n) ? n * years : null;
-	}
-	return null;
-}
-
 export async function searchDomainAvailabilityAndPrice(
 	rawQuery: string,
 	years = 1,
@@ -264,70 +263,161 @@ export async function searchDomainAvailabilityAndPrice(
 	}
 
 	const domainList = Array.from(candidates).slice(0, 10);
-	const availability = await checkDomainsAvailability(domainList);
-	const items = availability.domains ?? [];
 
-	const results = await Promise.all(
-		items.map(async (item): Promise<DomainSearchResultItem> => {
-			const tld = extractTld(item.domain);
-			const rule = await getEffectivePricingRule(tld);
-			let retailAmount = 0;
-			let renewRetailAmount: number | null = null;
-			let transferRetailAmount: number | null = null;
-			let isPremium = false;
-
-			if (
-				item.result === "available" ||
-				item.domain === normalized ||
-				item.result === "taken"
-			) {
-				try {
-					const pricing = await getDomainPricing(item.domain);
-					isPremium = pricing.priceClass === "premium";
-
-					const regUsd = extractWholesalePriceForYears(pricing.prices?.register, years);
-					const renewUsd = extractWholesalePriceForYears(pricing.prices?.renew, 1);
-					const transferUsd = extractWholesalePriceForYears(pricing.prices?.transfer, 1);
-
-					if (regUsd !== null) {
-						retailAmount = computeRetailDomainPrice({
-							wholesaleUsd: regUsd,
-							...rule,
-						}).retailAmount;
-					}
-					if (renewUsd !== null) {
-						renewRetailAmount = computeRetailDomainPrice({
-							wholesaleUsd: renewUsd,
-							...rule,
-						}).retailAmount;
-					}
-					if (transferUsd !== null) {
-						transferRetailAmount = computeRetailDomainPrice({
-							wholesaleUsd: transferUsd,
-							...rule,
-						}).retailAmount;
-					}
-				} catch {
-					// If pricing lookup fails for an unsupported TLD, still return availability
-				}
-			}
-
-			return {
-				domain: item.domain,
-				tld,
-				available: item.result === "available",
-				result: item.result,
-				isPremium,
-				retailAmount,
-				currency: rule.currency,
-				renewRetailAmount,
-				transferRetailAmount,
-				years,
-			};
+	// Group candidates by resolved provider so Spaceship can batch-check its TLDs
+	// while Reseller.co.tz checks .tz / routed TLDs directly.
+	const providerAssignments = await Promise.all(
+		domainList.map(async (domain) => {
+			const { provider, tld } =
+				await DomainProviderResolver.resolveProviderForDomain(domain);
+			return { domain, provider, tld };
 		}),
 	);
 
-	// Exact search query first, then available domains
+	const spaceshipBatchDomains = providerAssignments
+		.filter((a) => a.provider.id === "spaceship")
+		.map((a) => a.domain);
+
+	const spaceshipAvailMap = new Map<string, string>();
+	if (spaceshipBatchDomains.length > 0) {
+		try {
+			const batch = await checkDomainsAvailability(spaceshipBatchDomains);
+			for (const item of batch.domains ?? []) {
+				spaceshipAvailMap.set(item.domain, item.result);
+			}
+		} catch {
+			// Handled per-domain below if Spaceship is not configured yet
+		}
+	}
+
+	const results = await Promise.all(
+		providerAssignments.map(
+			async ({ domain, provider, tld }): Promise<DomainSearchResultItem> => {
+				const rule = await getEffectivePricingRule(tld);
+				if (!rule.isEnabled) {
+					return {
+						domain,
+						tld,
+						available: false,
+						result: "disabled",
+						isPremium: false,
+						retailAmount: 0,
+						currency: rule.currency,
+						renewRetailAmount: null,
+						transferRetailAmount: null,
+						years,
+					};
+				}
+
+				if (provider.id === "spaceship") {
+					const availResult = spaceshipAvailMap.get(domain) ?? "unexpectedError";
+					let retailAmount = 0;
+					let renewRetailAmount: number | null = null;
+					let transferRetailAmount: number | null = null;
+					let isPremium = false;
+
+					if (availResult === "available" || domain === normalized || availResult === "taken") {
+						try {
+							const quote = await provider.checkAvailabilityAndQuote(domain, years);
+							isPremium = quote.isPremium;
+							if (quote.registerPrice !== null) {
+								retailAmount = computeRetailDomainPrice({
+									wholesaleAmount: quote.registerPrice,
+									wholesaleCurrency: "USD",
+									...rule,
+								}).retailAmount;
+							}
+							if (quote.renewPrice !== null) {
+								renewRetailAmount = computeRetailDomainPrice({
+									wholesaleAmount: quote.renewPrice,
+									wholesaleCurrency: "USD",
+									...rule,
+								}).retailAmount;
+							}
+							if (quote.transferPrice !== null) {
+								transferRetailAmount = computeRetailDomainPrice({
+									wholesaleAmount: quote.transferPrice,
+									wholesaleCurrency: "USD",
+									...rule,
+								}).retailAmount;
+							}
+						} catch {
+							// Pricing lookup optional
+						}
+					}
+
+					return {
+						domain,
+						tld,
+						available: availResult === "available",
+						result: availResult,
+						isPremium,
+						retailAmount,
+						currency: rule.currency,
+						renewRetailAmount,
+						transferRetailAmount,
+						years,
+					};
+				}
+
+				// Reseller.co.tz or other registrar
+				try {
+					const quote = await provider.checkAvailabilityAndQuote(domain, years);
+					const retailAmount =
+						quote.registerPrice !== null
+							? computeRetailDomainPrice({
+									wholesaleAmount: quote.registerPrice,
+									wholesaleCurrency: quote.wholesaleCurrency,
+									...rule,
+								}).retailAmount
+							: 0;
+					const renewRetailAmount =
+						quote.renewPrice !== null
+							? computeRetailDomainPrice({
+									wholesaleAmount: quote.renewPrice,
+									wholesaleCurrency: quote.wholesaleCurrency,
+									...rule,
+								}).retailAmount
+							: null;
+					const transferRetailAmount =
+						quote.transferPrice !== null
+							? computeRetailDomainPrice({
+									wholesaleAmount: quote.transferPrice,
+									wholesaleCurrency: quote.wholesaleCurrency,
+									...rule,
+								}).retailAmount
+							: null;
+
+					return {
+						domain: quote.domain,
+						tld,
+						available: quote.available,
+						result: quote.resultCode,
+						isPremium: quote.isPremium,
+						retailAmount,
+						currency: rule.currency,
+						renewRetailAmount,
+						transferRetailAmount,
+						years,
+					};
+				} catch {
+					return {
+						domain,
+						tld,
+						available: false,
+						result: "unavailable",
+						isPremium: false,
+						retailAmount: 0,
+						currency: rule.currency,
+						renewRetailAmount: null,
+						transferRetailAmount: null,
+						years,
+					};
+				}
+			},
+		),
+	);
+
 	return results.sort((a, b) => {
 		if (a.domain === normalized) return -1;
 		if (b.domain === normalized) return 1;
@@ -357,19 +447,26 @@ export async function createAndSyncDomainContact(params: {
 		throw new Error("Country must be a 2-letter ISO code (e.g. TZ, US, KE).");
 	}
 
-	const { contactId: spaceshipContactId } = await createSpaceshipContact({
-		firstName: params.firstName.trim(),
-		lastName: params.lastName.trim(),
-		organization: params.organizationName?.trim() || undefined,
-		email: params.email.trim(),
-		address1: params.address1.trim(),
-		address2: params.address2?.trim() || undefined,
-		city: params.city.trim(),
-		country: countryCode,
-		stateProvince: params.stateProvince?.trim() || undefined,
-		postalCode: params.postalCode?.trim() || undefined,
-		phone: formattedPhone,
-	});
+	// Best-effort sync to Spaceship contact directory (Reseller.co.tz accepts inline contacts on register/transfer)
+	let spaceshipContactId: string | null = null;
+	try {
+		const res = await createSpaceshipContact({
+			firstName: params.firstName.trim(),
+			lastName: params.lastName.trim(),
+			organization: params.organizationName?.trim() || undefined,
+			email: params.email.trim(),
+			address1: params.address1.trim(),
+			address2: params.address2?.trim() || undefined,
+			city: params.city.trim(),
+			country: countryCode,
+			stateProvince: params.stateProvince?.trim() || undefined,
+			postalCode: params.postalCode?.trim() || undefined,
+			phone: formattedPhone,
+		});
+		spaceshipContactId = res.contactId;
+	} catch {
+		// Still save local WHOIS contact so Reseller.co.tz customers are never blocked if Spaceship is disabled
+	}
 
 	const [created] = await db
 		.insert(domainContacts)
@@ -419,7 +516,21 @@ export async function createDomainOrder(params: {
 		throw new Error(`.${tld} domain orders are currently disabled.`);
 	}
 
-	// Verify contact ownership if provided
+	// Never silently switch providers on renewal of an existing domain!
+	let provider = (await DomainProviderResolver.resolveProviderForDomain(domainName)).provider;
+	if (params.orderType === "renew") {
+		const existingDomain = await db.query.customerDomains.findFirst({
+			where: and(
+				eq(customerDomains.domainName, domainName),
+				eq(customerDomains.organizationId, params.organizationId),
+			),
+		});
+		if (!existingDomain) {
+			throw new Error("Domain not found in your organization for renewal.");
+		}
+		provider = DomainProviderResolver.getProviderById(existingDomain.provider);
+	}
+
 	if (params.orderType !== "renew") {
 		if (!params.contactId) {
 			throw new Error("A WHOIS contact profile is required.");
@@ -435,39 +546,42 @@ export async function createDomainOrder(params: {
 		}
 	}
 
-	if (params.orderType === "register") {
-		const avail = await checkDomainsAvailability([domainName]);
-		const first = avail.domains?.[0];
-		if (!first || first.result !== "available") {
-			throw new Error(
-				`${domainName} is not available for registration (${first?.result ?? "unknown"}).`,
-			);
-		}
+	// Always compute price server-side from live registrar quote
+	const quote = await provider.checkAvailabilityAndQuote(domainName, years);
+	if (params.orderType === "register" && !quote.available) {
+		throw new Error(
+			`${domainName} is not available for registration (${quote.resultCode}).`,
+		);
 	}
 
-	// Always compute price server-side from live Spaceship pricing
-	const pricing = await getDomainPricing(domainName);
-	const priceList =
+	const wholesaleAmount =
 		params.orderType === "renew"
-			? pricing.prices?.renew
+			? quote.renewPrice !== null
+				? quote.renewPrice * years
+				: null
 			: params.orderType === "transfer"
-				? pricing.prices?.transfer
-				: pricing.prices?.register;
+				? quote.transferPrice
+				: quote.registerPrice;
 
-	const wholesaleUsd = extractWholesalePriceForYears(priceList, years);
-	if (wholesaleUsd === null || wholesaleUsd <= 0) {
+	if (wholesaleAmount === null || wholesaleAmount <= 0) {
 		throw new Error(
 			`Pricing is unavailable for ${domainName} (${params.orderType}, ${years} yr).`,
 		);
 	}
 
-	const { retailAmount, currency } = computeRetailDomainPrice({
-		wholesaleUsd,
+	const { retailAmount, retailUsd, currency } = computeRetailDomainPrice({
+		wholesaleAmount,
+		wholesaleCurrency: quote.wholesaleCurrency,
 		markupPercent: rule.markupPercent,
 		fixedMarkupUsd: rule.fixedMarkupUsd,
 		usdToTzsRate: rule.usdToTzsRate,
 		currency: rule.currency,
 	});
+
+	const wholesaleUsdApprox =
+		quote.wholesaleCurrency === "USD"
+			? wholesaleAmount
+			: wholesaleAmount / Math.max(1, rule.usdToTzsRate);
 
 	const orderNumber = `DOM-${Date.now().toString(36).toUpperCase()}-${nanoid(5).toUpperCase()}`;
 	const encryptedAuthCode =
@@ -485,12 +599,15 @@ export async function createDomainOrder(params: {
 			contactId: params.contactId ?? null,
 			domainName,
 			orderType: params.orderType,
+			provider: provider.id,
 			years,
 			autoRenew: params.autoRenew,
 			privacyHigh: params.privacyHigh,
 			encryptedAuthCode,
 			status: "pending_payment",
-			wholesaleAmountUsd: wholesaleUsd.toFixed(2),
+			wholesaleAmountUsd: wholesaleUsdApprox.toFixed(2),
+			wholesaleAmount: wholesaleAmount.toFixed(2),
+			wholesaleCurrency: quote.wholesaleCurrency,
 			retailAmount: retailAmount.toFixed(2),
 			currency,
 			idempotencyKey: `dom_${nanoid(16)}`,
@@ -505,6 +622,7 @@ export async function createDomainOrder(params: {
 		orderId: order!.id,
 		action: `domain_order.${params.orderType}_created`,
 		summary: `Created ${params.orderType} order ${orderNumber} for ${domainName} (${years} yr) at ${currency} ${retailAmount}`,
+		metadata: { provider: provider.id, retailUsd },
 	});
 
 	return sanitizeOrderForCustomer(order!);
@@ -513,13 +631,28 @@ export async function createDomainOrder(params: {
 export function sanitizeOrderForCustomer<
 	T extends {
 		wholesaleAmountUsd?: unknown;
+		wholesaleAmount?: unknown;
+		wholesaleCurrency?: unknown;
 		encryptedAuthCode?: unknown;
+		provider?: unknown;
 		[key: string]: unknown;
 	},
->(order: T): Omit<T, "wholesaleAmountUsd" | "encryptedAuthCode"> {
+>(
+	order: T,
+): Omit<
+	T,
+	| "wholesaleAmountUsd"
+	| "wholesaleAmount"
+	| "wholesaleCurrency"
+	| "encryptedAuthCode"
+	| "provider"
+> {
 	const {
-		wholesaleAmountUsd: _w,
+		wholesaleAmountUsd: _wUsd,
+		wholesaleAmount: _wAmt,
+		wholesaleCurrency: _wCur,
 		encryptedAuthCode: _a,
+		provider: _p,
 		...safe
 	} = order;
 	return safe;
@@ -654,16 +787,19 @@ export async function verifyAndFulfillDomainOrderPayment(params: {
 	};
 }
 
-async function upsertCustomerDomainFromSpaceship(params: {
+async function upsertCustomerDomainFromProvider(params: {
 	domainName: string;
+	providerId: DomainRegistrarId;
 	organizationId: string;
 	userId: string;
 	orderId: string;
+	providerDomainId?: string | null;
 	statusOverride?: "registering" | "active" | "transferring";
 }) {
-	let info: Awaited<ReturnType<typeof getSpaceshipDomainInfo>> | null = null;
+	const provider = DomainProviderResolver.getProviderById(params.providerId);
+	let info: Awaited<ReturnType<typeof provider.getDomainInfo>> | null = null;
 	try {
-		info = await getSpaceshipDomainInfo(params.domainName);
+		info = await provider.getDomainInfo(params.domainName);
 	} catch {
 		// Domain may still be provisioning asynchronously
 	}
@@ -672,31 +808,28 @@ async function upsertCustomerDomainFromSpaceship(params: {
 		where: eq(customerDomains.domainName, params.domainName),
 	});
 
-	const status =
-		params.statusOverride ??
-		(info ? "active" : "registering");
+	const status = params.statusOverride ?? (info ? info.status : "registering");
 
 	const values = {
 		organizationId: params.organizationId,
 		userId: params.userId,
-		orderId: params.orderId,
+		orderId: params.orderId || existing?.orderId || null,
 		domainName: params.domainName,
-		unicodeName: info?.unicodeName ?? null,
+		unicodeName: info?.unicodeName ?? existing?.unicodeName ?? null,
+		provider: existing?.provider ?? params.providerId,
+		providerDomainId:
+			info?.providerDomainId ??
+			params.providerDomainId ??
+			existing?.providerDomainId ??
+			null,
 		status,
-		autoRenew: info?.autoRenew ?? false,
-		privacyLevel: info?.privacyProtection?.level ?? "high",
-		transferLocked:
-			info?.eppStatuses?.some((s) =>
-				s.toLowerCase().includes("clienttransferprohibited"),
-			) ?? true,
-		nameserverProvider: info?.nameservers?.provider ?? "basic",
-		nameservers: info?.nameservers?.hosts ?? [],
-		registrationDate: info?.registrationDate
-			? new Date(info.registrationDate)
-			: null,
-		expirationDate: info?.expirationDate
-			? new Date(info.expirationDate)
-			: null,
+		autoRenew: info?.autoRenew ?? existing?.autoRenew ?? false,
+		privacyLevel: info ? (info.privacyEnabled ? "high" : "public") : existing?.privacyLevel ?? "high",
+		transferLocked: info?.transferLocked ?? existing?.transferLocked ?? true,
+		nameserverProvider: info?.nameserverProvider ?? existing?.nameserverProvider ?? "basic",
+		nameservers: info?.nameservers ?? existing?.nameservers ?? [],
+		registrationDate: info?.registrationDate ?? existing?.registrationDate ?? null,
+		expirationDate: info?.expirationDate ?? existing?.expirationDate ?? null,
 		lastSyncedAt: new Date(),
 		updatedAt: new Date(),
 	};
@@ -718,181 +851,159 @@ async function upsertCustomerDomainFromSpaceship(params: {
 /**
  * Idempotent fulfillment called after server-side payment verification
  * (SonicPesa webhook or verified polling) or Admin retry.
+ * Uses an atomic DB claim to prevent duplicate registrations from concurrent webhooks.
  */
 export async function fulfillDomainOrderOnPayment(params: {
 	orderId: string;
 	providerTransactionId?: string | null;
 	actorEmail?: string | null;
 }) {
-	const order = await db.query.domainOrders.findFirst({
+	const existing = await db.query.domainOrders.findFirst({
 		where: eq(domainOrders.id, params.orderId),
 	});
-	if (!order) {
+	if (!existing) {
 		throw new Error("Domain order not found.");
 	}
 
-	// Idempotency guard: never double-call Spaceship purchase endpoints
-	if (order.status === "active" || order.status === "registering") {
-		return order;
+	if (existing.status === "active" || existing.status === "registering") {
+		return existing;
 	}
 
-	await db
+	const [claimed] = await db
 		.update(domainOrders)
 		.set({
 			status: "paid",
-			paidAt: order.paidAt ?? new Date(),
+			paidAt: existing.paidAt ?? new Date(),
 			providerTransactionId:
-				params.providerTransactionId ?? order.providerTransactionId,
+				params.providerTransactionId ?? existing.providerTransactionId,
 			failureReason: null,
 			updatedAt: new Date(),
 		})
-		.where(eq(domainOrders.id, order.id));
+		.where(
+			and(
+				eq(domainOrders.id, existing.id),
+				inArray(domainOrders.status, [
+					"pending_payment",
+					"payment_processing",
+					"paid",
+					"failed",
+				]),
+			),
+		)
+		.returning();
+
+	if (!claimed) {
+		return existing;
+	}
+
+	const provider = DomainProviderResolver.getProviderById(claimed.provider);
 
 	try {
-		let spaceshipContactId = "";
-		if (order.orderType !== "renew") {
-			if (!order.contactId) {
-				throw new Error("Missing WHOIS contact for domain order.");
-			}
+		let contactInput: RegistrarContactInput = {
+			firstName: "Domain",
+			lastName: "Admin",
+			email: params.actorEmail || "domains@hatdot.com",
+			address1: "Dar es Salaam",
+			city: "Dar es Salaam",
+			country: "TZ",
+			phone: "+255.700000000",
+		};
+
+		if (claimed.contactId) {
 			const contact = await db.query.domainContacts.findFirst({
-				where: eq(domainContacts.id, order.contactId),
+				where: eq(domainContacts.id, claimed.contactId),
 			});
-			if (!contact) {
-				throw new Error("WHOIS contact record not found.");
-			}
-			if (contact.spaceshipContactId) {
-				spaceshipContactId = contact.spaceshipContactId;
-			} else {
-				const synced = await createSpaceshipContact({
+			if (contact) {
+				contactInput = {
 					firstName: contact.firstName,
 					lastName: contact.lastName,
-					organization: contact.organizationName || undefined,
+					organizationName: contact.organizationName,
 					email: contact.email,
 					address1: contact.address1,
-					address2: contact.address2 || undefined,
+					address2: contact.address2,
 					city: contact.city,
 					country: contact.country,
-					stateProvince: contact.stateProvince || undefined,
-					postalCode: contact.postalCode || undefined,
-					phone: normalizeSpaceshipPhone(contact.phone),
-				});
-				spaceshipContactId = synced.contactId;
-				await db
-					.update(domainContacts)
-					.set({ spaceshipContactId, updatedAt: new Date() })
-					.where(eq(domainContacts.id, contact.id));
+					stateProvince: contact.stateProvince,
+					postalCode: contact.postalCode,
+					phone: contact.phone,
+					spaceshipContactId: contact.spaceshipContactId,
+				};
 			}
-		}
-
-		let asyncOperationId: string | null = null;
-		const privacyLevel = order.privacyHigh ? "high" : "public";
-
-		if (order.orderType === "register") {
-			const res = await registerSpaceshipDomain(order.domainName, {
-				autoRenew: order.autoRenew,
-				years: order.years,
-				privacyProtection: { level: privacyLevel, userConsent: true },
-				contacts: {
-					registrant: spaceshipContactId,
-					admin: spaceshipContactId,
-					tech: spaceshipContactId,
-					billing: spaceshipContactId,
-				},
-			});
-			asyncOperationId = res.asyncOperationId;
-		} else if (order.orderType === "renew") {
-			const existingDomain = await getSpaceshipDomainInfo(order.domainName);
-			if (!existingDomain.expirationDate) {
-				throw new Error("Unable to determine current expiration date for renewal.");
-			}
-			const res = await renewSpaceshipDomain(order.domainName, {
-				years: order.years,
-				currentExpirationDate: existingDomain.expirationDate,
-			});
-			asyncOperationId = res.asyncOperationId;
-		} else if (order.orderType === "transfer") {
-			const plainAuthCode = order.encryptedAuthCode
-				? decryptValue(order.encryptedAuthCode)
-				: undefined;
-			const res = await transferSpaceshipDomain(order.domainName, {
-				autoRenew: order.autoRenew,
-				privacyProtection: { level: privacyLevel, userConsent: true },
-				contacts: {
-					registrant: spaceshipContactId,
-					admin: spaceshipContactId,
-					tech: spaceshipContactId,
-					billing: spaceshipContactId,
-				},
-				authCode: plainAuthCode,
-			});
-			asyncOperationId = res.asyncOperationId;
+		} else if (claimed.orderType !== "renew") {
+			throw new Error("Missing WHOIS contact for domain order.");
 		}
 
 		await db
 			.update(domainOrders)
-			.set({
-				status: "registering",
-				spaceshipAsyncOperationId: asyncOperationId,
-				updatedAt: new Date(),
-			})
-			.where(eq(domainOrders.id, order.id));
+			.set({ status: "registering", updatedAt: new Date() })
+			.where(eq(domainOrders.id, claimed.id));
 
-		let finalStatus: "registering" | "active" | "failed" = "registering";
-		let failureReason: string | null = null;
+		const opResult =
+			claimed.orderType === "register"
+				? await provider.registerDomain({
+						domainName: claimed.domainName,
+						years: claimed.years,
+						autoRenew: claimed.autoRenew,
+						privacyHigh: claimed.privacyHigh,
+						contact: contactInput,
+						idempotencyKey: claimed.idempotencyKey,
+					})
+				: claimed.orderType === "renew"
+					? await provider.renewDomain({
+							domainName: claimed.domainName,
+							years: claimed.years,
+							idempotencyKey: claimed.idempotencyKey,
+						})
+					: await provider.transferDomain({
+							domainName: claimed.domainName,
+							authCode: claimed.encryptedAuthCode
+								? decryptValue(claimed.encryptedAuthCode)
+								: "",
+							autoRenew: claimed.autoRenew,
+							privacyHigh: claimed.privacyHigh,
+							contact: contactInput,
+							idempotencyKey: claimed.idempotencyKey,
+						});
 
-		if (asyncOperationId) {
-			for (let attempt = 0; attempt < 4; attempt++) {
-				await new Promise((r) => setTimeout(r, 1500));
-				const op = await getSpaceshipAsyncOperation(asyncOperationId);
-				if (op.status === "success") {
-					finalStatus = "active";
-					break;
-				}
-				if (op.status === "failed") {
-					finalStatus = "failed";
-					failureReason = op.details
-						? JSON.stringify(op.details)
-						: "Spaceship async operation failed.";
-					break;
-				}
-			}
-		} else {
-			finalStatus = "active";
-		}
-
-		if (finalStatus === "failed") {
+		if (opResult.status === "failed") {
 			const [failedOrder] = await db
 				.update(domainOrders)
 				.set({
 					status: "failed",
-					failureReason,
+					failureReason: opResult.failureReason || "Registrar operation failed.",
+					spaceshipAsyncOperationId: opResult.asyncOperationId ?? null,
 					updatedAt: new Date(),
 				})
-				.where(eq(domainOrders.id, order.id))
+				.where(eq(domainOrders.id, claimed.id))
 				.returning();
 
 			await writeDomainAuditLog({
-				actorId: order.userId,
+				actorId: claimed.userId,
 				actorEmail: params.actorEmail,
-				organizationId: order.organizationId,
-				domainName: order.domainName,
-				orderId: order.id,
-				action: `domain_order.${order.orderType}_failed`,
+				organizationId: claimed.organizationId,
+				domainName: claimed.domainName,
+				orderId: claimed.id,
+				action: `domain_order.${claimed.orderType}_failed`,
 				outcome: "failure",
-				summary: `Fulfillment failed for ${order.domainName}: ${failureReason}`,
+				summary: `Fulfillment failed for ${claimed.domainName}: ${opResult.failureReason}`,
+				metadata: { provider: provider.id },
 			});
 			return failedOrder!;
 		}
 
-		await upsertCustomerDomainFromSpaceship({
-			domainName: order.domainName,
-			organizationId: order.organizationId,
-			userId: order.userId,
-			orderId: order.id,
+		const finalStatus = opResult.status === "active" ? "active" : "registering";
+
+		await upsertCustomerDomainFromProvider({
+			domainName: claimed.domainName,
+			providerId: provider.id,
+			organizationId: claimed.organizationId,
+			userId: claimed.userId,
+			orderId: claimed.id,
+			providerDomainId: opResult.providerDomainId,
 			statusOverride:
 				finalStatus === "active"
 					? "active"
-					: order.orderType === "transfer"
+					: claimed.orderType === "transfer"
 						? "transferring"
 						: "registering",
 		});
@@ -901,32 +1012,34 @@ export async function fulfillDomainOrderOnPayment(params: {
 			.update(domainOrders)
 			.set({
 				status: finalStatus,
+				providerOrderId: opResult.providerDomainId ?? null,
+				spaceshipAsyncOperationId: opResult.asyncOperationId ?? null,
 				completedAt: finalStatus === "active" ? new Date() : null,
 				updatedAt: new Date(),
 			})
-			.where(eq(domainOrders.id, order.id))
+			.where(eq(domainOrders.id, claimed.id))
 			.returning();
 
 		await writeDomainAuditLog({
-			actorId: order.userId,
+			actorId: claimed.userId,
 			actorEmail: params.actorEmail,
-			organizationId: order.organizationId,
-			domainName: order.domainName,
-			orderId: order.id,
-			action: `domain_order.${order.orderType}_${finalStatus}`,
-			summary: `Order ${order.orderNumber} for ${order.domainName} transitioned to ${finalStatus}`,
+			organizationId: claimed.organizationId,
+			domainName: claimed.domainName,
+			orderId: claimed.id,
+			action: `domain_order.${claimed.orderType}_${finalStatus}`,
+			summary: `Order ${claimed.orderNumber} for ${claimed.domainName} transitioned to ${finalStatus}`,
+			metadata: { provider: provider.id },
 		});
 
-		// Send confirmation email (best-effort)
 		try {
 			const owner = await db.query.user.findFirst({
-				where: eq(userTable.id, order.userId),
+				where: eq(userTable.id, claimed.userId),
 			});
 			if (owner?.email) {
 				await sendEmail({
 					email: owner.email,
-					subject: `${brand.APP_NAME} Domain Order Confirmed: ${order.domainName}`,
-					text: `Your ${order.orderType} order (${order.orderNumber}) for ${order.domainName} has been paid and submitted (${finalStatus}). Manage DNS & nameservers in your ${brand.APP_NAME} dashboard.`,
+					subject: `${brand.APP_NAME} Domain Order Confirmed: ${claimed.domainName}`,
+					text: `Your ${claimed.orderType} order (${claimed.orderNumber}) for ${claimed.domainName} has been paid and submitted (${finalStatus}). Manage DNS & nameservers in your ${brand.APP_NAME} dashboard.`,
 				});
 			}
 		} catch (emailErr) {
@@ -936,9 +1049,7 @@ export async function fulfillDomainOrderOnPayment(params: {
 		return updatedOrder!;
 	} catch (err) {
 		const message =
-			err instanceof SpaceshipApiError || err instanceof Error
-				? err.message
-				: "Domain fulfillment error";
+			err instanceof Error ? err.message : "Domain fulfillment error";
 		const [failed] = await db
 			.update(domainOrders)
 			.set({
@@ -946,18 +1057,19 @@ export async function fulfillDomainOrderOnPayment(params: {
 				failureReason: message,
 				updatedAt: new Date(),
 			})
-			.where(eq(domainOrders.id, order.id))
+			.where(eq(domainOrders.id, claimed.id))
 			.returning();
 
 		await writeDomainAuditLog({
-			actorId: order.userId,
+			actorId: claimed.userId,
 			actorEmail: params.actorEmail,
-			organizationId: order.organizationId,
-			domainName: order.domainName,
-			orderId: order.id,
-			action: `domain_order.${order.orderType}_error`,
+			organizationId: claimed.organizationId,
+			domainName: claimed.domainName,
+			orderId: claimed.id,
+			action: `domain_order.${claimed.orderType}_error`,
 			outcome: "failure",
 			summary: message,
+			metadata: { provider: provider.id },
 		});
 
 		return failed!;
@@ -979,49 +1091,120 @@ export async function syncCustomerDomainStatus(
 		throw new Error("Domain not found in your organization.");
 	}
 
-	// If linked order is still registering, check its async operation
-	if (domain.orderId) {
-		const order = await db.query.domainOrders.findFirst({
-			where: eq(domainOrders.id, domain.orderId),
-		});
-		if (
-			order &&
-			order.status === "registering" &&
-			order.spaceshipAsyncOperationId
-		) {
-			const op = await getSpaceshipAsyncOperation(order.spaceshipAsyncOperationId);
-			if (op.status === "success") {
-				await db
-					.update(domainOrders)
-					.set({
-						status: "active",
-						completedAt: new Date(),
-						updatedAt: new Date(),
-					})
-					.where(eq(domainOrders.id, order.id));
-			} else if (op.status === "failed") {
-				await db
-					.update(domainOrders)
-					.set({
-						status: "failed",
-						failureReason: op.details ? JSON.stringify(op.details) : "Failed",
-						updatedAt: new Date(),
-					})
-					.where(eq(domainOrders.id, order.id));
-			}
-		}
-	}
+	const provider = DomainProviderResolver.getProviderById(domain.provider);
+	const synced = await provider.syncDomain(normalized);
 
-	await upsertCustomerDomainFromSpaceship({
-		domainName: normalized,
-		organizationId,
-		userId: domain.userId,
-		orderId: domain.orderId ?? "",
-	});
+	await db
+		.update(customerDomains)
+		.set({
+			status: synced.status,
+			providerDomainId: synced.providerDomainId ?? domain.providerDomainId,
+			autoRenew: synced.autoRenew,
+			privacyLevel: synced.privacyEnabled ? "high" : "public",
+			transferLocked: synced.transferLocked,
+			nameserverProvider: synced.nameserverProvider,
+			nameservers: synced.nameservers,
+			registrationDate: synced.registrationDate ?? domain.registrationDate,
+			expirationDate: synced.expirationDate ?? domain.expirationDate,
+			lastSyncedAt: new Date(),
+			updatedAt: new Date(),
+		})
+		.where(eq(customerDomains.id, domain.id));
+
+	if (domain.orderId && synced.status === "active") {
+		await db
+			.update(domainOrders)
+			.set({
+				status: "active",
+				completedAt: new Date(),
+				updatedAt: new Date(),
+			})
+			.where(
+				and(
+					eq(domainOrders.id, domain.orderId),
+					eq(domainOrders.status, "registering"),
+				),
+			);
+	}
 
 	return db.query.customerDomains.findFirst({
 		where: eq(customerDomains.id, domain.id),
 	});
+}
+
+/**
+ * Background synchronization & reconciliation job across all registrars.
+ * Safe and idempotent across workers.
+ */
+export async function runDomainSyncAndReconciliation() {
+	const allDomains = await db.query.customerDomains.findMany({
+		limit: 200,
+	});
+
+	let syncedCount = 0;
+	let failedSyncCount = 0;
+	const expiringSoon: Array<{ domainName: string; expirationDate: string; daysRemaining: number }> = [];
+
+	const now = Date.now();
+	for (const d of allDomains) {
+		const needsSync =
+			d.status === "registering" ||
+			d.status === "transferring" ||
+			!d.lastSyncedAt ||
+			now - new Date(d.lastSyncedAt).getTime() > 12 * 60 * 60 * 1000;
+
+		if (needsSync) {
+			try {
+				await syncCustomerDomainStatus(d.domainName, d.organizationId);
+				syncedCount++;
+			} catch {
+				failedSyncCount++;
+			}
+		}
+
+		if (d.expirationDate) {
+			const daysRemaining = Math.ceil(
+				(new Date(d.expirationDate).getTime() - now) / (1000 * 60 * 60 * 24),
+			);
+			if (daysRemaining <= 30) {
+				expiringSoon.push({
+					domainName: d.domainName,
+					expirationDate: new Date(d.expirationDate).toISOString(),
+					daysRemaining,
+				});
+			}
+		}
+	}
+
+	// Registrar reconciliation for Reseller.co.tz (compare owned portfolio vs HatDot DB)
+	const untrackedAtResellerCoTz: string[] = [];
+	try {
+		const rctProvider = DomainProviderResolver.getProviderById("reseller_co_tz");
+		if (rctProvider.listOwnedDomains) {
+			const remote = await rctProvider.listOwnedDomains();
+			const localSet = new Set(
+				allDomains
+					.filter((d) => d.provider === "reseller_co_tz")
+					.map((d) => d.domainName.toLowerCase()),
+			);
+			for (const r of remote) {
+				if (!localSet.has(r.domainName.toLowerCase())) {
+					untrackedAtResellerCoTz.push(r.domainName);
+				}
+			}
+		}
+	} catch {
+		// Reseller.co.tz might not be configured yet
+	}
+
+	return {
+		checkedAt: new Date().toISOString(),
+		totalTracked: allDomains.length,
+		syncedCount,
+		failedSyncCount,
+		expiringSoon,
+		untrackedAtResellerCoTz,
+	};
 }
 
 export async function listDomainPricingRulesAdmin() {
@@ -1030,3 +1213,5 @@ export async function listDomainPricingRulesAdmin() {
 	});
 }
 
+// Keep unused spaceship import warning clean if needed
+export { getDomainPricing, getSpaceshipDomainInfo };

@@ -1,8 +1,15 @@
 import {
 	fulfillDomainOrderOnPayment,
+	getDefaultDomainProviderSetting,
+	getResellerCoTzSanitizedStatus,
+	getServerOutboundIpHint,
 	getSpaceshipSanitizedStatus,
 	listDomainPricingRulesAdmin,
+	runDomainSyncAndReconciliation,
+	setDefaultDomainProviderSetting,
+	testResellerCoTzConnection,
 	testSpaceshipApiConnection,
+	updateResellerCoTzCredentials,
 	updateSpaceshipCredentials,
 	writeDomainAuditLog,
 } from "@dokploy/server";
@@ -47,6 +54,61 @@ export const domainResellerAdminRouter = createTRPCRouter({
 		return testSpaceshipApiConnection();
 	}),
 
+	// ─── Reseller.co.tz Provider Settings ──────────────────────
+
+	getResellerCoTzConfigStatus: platformAdminProcedure.query(async () => {
+		const [status, outboundIp, defaultProvider] = await Promise.all([
+			getResellerCoTzSanitizedStatus(),
+			getServerOutboundIpHint(),
+			getDefaultDomainProviderSetting(),
+		]);
+		return {
+			...status,
+			outboundIpHint: outboundIp,
+			defaultDomainProvider: defaultProvider,
+		};
+	}),
+
+	saveResellerCoTzCredentials: platformAdminProcedure
+		.input(
+			z.object({
+				enabled: z.boolean().optional(),
+				apiKey: z.string().nullable().optional(),
+				baseUrl: z.string().url().nullable().optional(),
+				defaultNs1: z.string().min(3).max(253).nullable().optional(),
+				defaultNs2: z.string().min(3).max(253).nullable().optional(),
+			}),
+		)
+		.mutation(async ({ ctx, input }) => {
+			const status = await updateResellerCoTzCredentials(input);
+			await writeDomainAuditLog({
+				actorId: ctx.user.id,
+				actorEmail: ctx.user.email,
+				action: "admin.reseller_co_tz_credentials_updated",
+				summary: `Updated Reseller.co.tz API configuration (enabled=${status.enabled}, source=${status.source})`,
+			});
+			return status;
+		}),
+
+	testResellerCoTzConnection: platformAdminProcedure.mutation(async () => {
+		return testResellerCoTzConnection();
+	}),
+
+	setDefaultDomainProvider: platformAdminProcedure
+		.input(z.object({ provider: z.enum(["spaceship", "reseller_co_tz"]) }))
+		.mutation(async ({ ctx, input }) => {
+			const saved = await setDefaultDomainProviderSetting(input.provider);
+			await writeDomainAuditLog({
+				actorId: ctx.user.id,
+				actorEmail: ctx.user.email,
+				action: "admin.domain_default_provider_updated",
+				summary: `Set default domain registrar provider to ${saved}`,
+			});
+			return { provider: saved };
+		}),
+
+	// ─── Pricing & Provider Routing Rules ──────────────────────
+
 	getPricingRules: platformAdminProcedure.query(async () => {
 		return listDomainPricingRulesAdmin();
 	}),
@@ -55,6 +117,7 @@ export const domainResellerAdminRouter = createTRPCRouter({
 		.input(
 			z.object({
 				tld: z.string().min(1).max(32),
+				provider: z.enum(["spaceship", "reseller_co_tz"]).default("spaceship"),
 				markupPercent: z.number().min(0).max(500),
 				fixedMarkupUsd: z.number().min(0).max(1000),
 				usdToTzsRate: z.number().min(1).max(100000),
@@ -76,6 +139,7 @@ export const domainResellerAdminRouter = createTRPCRouter({
 				const [updated] = await db
 					.update(domainPricingRules)
 					.set({
+						provider: input.provider,
 						markupPercent: input.markupPercent.toFixed(2),
 						fixedMarkupUsd: input.fixedMarkupUsd.toFixed(2),
 						usdToTzsRate: input.usdToTzsRate.toFixed(2),
@@ -94,6 +158,7 @@ export const domainResellerAdminRouter = createTRPCRouter({
 				.values({
 					id: nanoid(),
 					tld: cleanTld,
+					provider: input.provider,
 					markupPercent: input.markupPercent.toFixed(2),
 					fixedMarkupUsd: input.fixedMarkupUsd.toFixed(2),
 					usdToTzsRate: input.usdToTzsRate.toFixed(2),
@@ -128,6 +193,17 @@ export const domainResellerAdminRouter = createTRPCRouter({
 			});
 		}),
 
+	runSyncAndReconciliation: platformAdminProcedure.mutation(async ({ ctx }) => {
+		const report = await runDomainSyncAndReconciliation();
+		await writeDomainAuditLog({
+			actorId: ctx.user.id,
+			actorEmail: ctx.user.email,
+			action: "admin.domain_reconciliation_run",
+			summary: `Synced ${report.syncedCount} domain(s), ${report.expiringSoon.length} expiring within 30d`,
+		});
+		return report;
+	}),
+
 	listAuditLogs: platformAdminProcedure.query(async () => {
 		return db.query.domainAuditLogs.findMany({
 			orderBy: [desc(domainAuditLogs.createdAt)],
@@ -135,4 +211,3 @@ export const domainResellerAdminRouter = createTRPCRouter({
 		});
 	}),
 });
-

@@ -96,6 +96,9 @@ export const domainOrders = pgTable(
 		}),
 		domainName: text("domain_name").notNull(),
 		orderType: domainOrderType("order_type").notNull().default("register"),
+		/** Registrar provider owning this order: "spaceship" | "reseller_co_tz" */
+		provider: text("provider").notNull().default("spaceship"),
+		providerOrderId: text("provider_order_id"),
 		years: integer("years").notNull().default(1),
 		autoRenew: boolean("auto_renew").notNull().default(false),
 		privacyHigh: boolean("privacy_high").notNull().default(true),
@@ -105,6 +108,11 @@ export const domainOrders = pgTable(
 			precision: 12,
 			scale: 2,
 		}).notNull(),
+		wholesaleAmount: numeric("wholesale_amount", {
+			precision: 12,
+			scale: 2,
+		}),
+		wholesaleCurrency: text("wholesale_currency").notNull().default("USD"),
 		retailAmount: numeric("retail_amount", { precision: 12, scale: 2 }).notNull(),
 		currency: text("currency").notNull().default("TZS"),
 		paymentProvider: text("payment_provider"),
@@ -145,6 +153,10 @@ export const customerDomains = pgTable(
 		}),
 		domainName: text("domain_name").notNull().unique(),
 		unicodeName: text("unicode_name"),
+		/** Registrar provider owning this domain: "spaceship" | "reseller_co_tz" */
+		provider: text("provider").notNull().default("spaceship"),
+		providerDomainId: text("provider_domain_id"),
+		dnsProvisioned: boolean("dns_provisioned").notNull().default(false),
 		status: customerDomainStatus("status").notNull().default("registering"),
 		autoRenew: boolean("auto_renew").notNull().default(false),
 		privacyLevel: text("privacy_level").notNull().default("high"),
@@ -165,8 +177,10 @@ export const domainPricingRules = pgTable("domain_pricing_rule", {
 		.notNull()
 		.primaryKey()
 		.$defaultFn(() => nanoid()),
-	/** "*" for global default or specific TLD e.g. "com", "io", "co.uk" */
+	/** "*" for global default or specific TLD e.g. "com", "io", "co.tz" */
 	tld: text("tld").notNull().unique(),
+	/** Registrar provider routing for this TLD: "spaceship" | "reseller_co_tz" */
+	provider: text("provider").notNull().default("spaceship"),
 	markupPercent: numeric("markup_percent", { precision: 6, scale: 2 })
 		.notNull()
 		.default("20"),

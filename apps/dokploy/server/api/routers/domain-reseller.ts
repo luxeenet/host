@@ -1,20 +1,12 @@
 import {
 	createAndSyncDomainContact,
 	createDomainOrder,
-	deleteSpaceshipDnsRecords,
-	getSpaceshipDomainInfo,
-	getSpaceshipTransferAuthCode,
+	DomainProviderResolver,
 	initiateDomainOrderPayment,
-	listSpaceshipDnsRecords,
 	normalizeDomainName,
 	sanitizeOrderForCustomer,
-	saveSpaceshipDnsRecords,
 	searchDomainAvailabilityAndPrice,
 	syncCustomerDomainStatus,
-	updateSpaceshipAutorenew,
-	updateSpaceshipNameservers,
-	updateSpaceshipPrivacy,
-	updateSpaceshipTransferLock,
 	verifyAndFulfillDomainOrderPayment,
 	writeDomainAuditLog,
 } from "@dokploy/server";
@@ -160,13 +152,14 @@ export const domainResellerRouter = createTRPCRouter({
 	}),
 
 	listMyDomains: protectedProcedure.query(async ({ ctx }) => {
-		return db.query.customerDomains.findMany({
+		const rows = await db.query.customerDomains.findMany({
 			where: eq(
 				customerDomains.organizationId,
 				ctx.session.activeOrganizationId,
 			),
 			orderBy: [desc(customerDomains.createdAt)],
 		});
+		return rows.map(({ provider: _p, providerDomainId: _pid, ...safe }) => safe);
 	}),
 
 	getDomainDetails: protectedProcedure
@@ -176,14 +169,18 @@ export const domainResellerRouter = createTRPCRouter({
 				input.domainName,
 				ctx.session.activeOrganizationId,
 			);
+			const provider = DomainProviderResolver.getProviderById(record.provider);
+			const capabilities = provider.getCapabilitiesForDomain(record.domainName);
 			let liveInfo = null;
 			try {
-				liveInfo = await getSpaceshipDomainInfo(record.domainName);
+				liveInfo = await provider.getDomainInfo(record.domainName);
 			} catch {
-				// Fallback to cached DB state if Spaceship info is temporarily unavailable
+				// Fallback to cached DB state if registrar API is temporarily unavailable
 			}
+			const { provider: _p, providerDomainId: _pid, ...safeRecord } = record;
 			return {
-				domain: record,
+				domain: safeRecord,
+				capabilities,
 				liveInfo,
 			};
 		}),
@@ -216,7 +213,8 @@ export const domainResellerRouter = createTRPCRouter({
 					message: "Custom nameservers require at least 2 nameserver hostnames.",
 				});
 			}
-			await updateSpaceshipNameservers(record.domainName, {
+			const registrar = DomainProviderResolver.getProviderById(record.provider);
+			await registrar.updateNameservers(record.domainName, {
 				provider: input.provider,
 				hosts: input.provider === "custom" ? input.hosts : undefined,
 			});
@@ -254,7 +252,14 @@ export const domainResellerRouter = createTRPCRouter({
 				input.domainName,
 				ctx.session.activeOrganizationId,
 			);
-			await updateSpaceshipAutorenew(record.domainName, input.isEnabled);
+			const registrar = DomainProviderResolver.getProviderById(record.provider);
+			if (!registrar.capabilities.supportsAutoRenewToggle || !registrar.updateAutorenew) {
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "Auto-renew toggle is not supported for this domain extension.",
+				});
+			}
+			await registrar.updateAutorenew(record.domainName, input.isEnabled);
 			const [updated] = await db
 				.update(customerDomains)
 				.set({
@@ -278,7 +283,15 @@ export const domainResellerRouter = createTRPCRouter({
 				input.domainName,
 				ctx.session.activeOrganizationId,
 			);
-			await updateSpaceshipPrivacy(record.domainName, input.privacyLevel);
+			const registrar = DomainProviderResolver.getProviderById(record.provider);
+			const caps = registrar.getCapabilitiesForDomain(record.domainName);
+			if (!caps.supportsPrivacy || !registrar.updatePrivacy) {
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "WHOIS privacy is not supported for this domain extension.",
+				});
+			}
+			await registrar.updatePrivacy(record.domainName, input.privacyLevel === "high");
 			const [updated] = await db
 				.update(customerDomains)
 				.set({
@@ -302,7 +315,14 @@ export const domainResellerRouter = createTRPCRouter({
 				input.domainName,
 				ctx.session.activeOrganizationId,
 			);
-			await updateSpaceshipTransferLock(record.domainName, input.isLocked);
+			const registrar = DomainProviderResolver.getProviderById(record.provider);
+			if (!registrar.capabilities.supportsTransferLock || !registrar.updateTransferLock) {
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "Transfer lock is not supported for this domain.",
+				});
+			}
+			await registrar.updateTransferLock(record.domainName, input.isLocked);
 			const [updated] = await db
 				.update(customerDomains)
 				.set({
@@ -321,7 +341,14 @@ export const domainResellerRouter = createTRPCRouter({
 				input.domainName,
 				ctx.session.activeOrganizationId,
 			);
-			const result = await getSpaceshipTransferAuthCode(record.domainName);
+			const registrar = DomainProviderResolver.getProviderById(record.provider);
+			if (!registrar.capabilities.supportsEppCodeRead || !registrar.getEppCode) {
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "EPP code retrieval is not supported for this domain.",
+				});
+			}
+			const result = await registrar.getEppCode(record.domainName);
 			await writeDomainAuditLog({
 				actorId: ctx.user.id,
 				actorEmail: ctx.user.email,
@@ -333,20 +360,33 @@ export const domainResellerRouter = createTRPCRouter({
 			return result;
 		}),
 
+	provisionDns: protectedProcedure
+		.input(z.object({ domainName: z.string().min(3) }))
+		.mutation(async ({ ctx, input }) => {
+			const record = await assertDomainOwnership(
+				input.domainName,
+				ctx.session.activeOrganizationId,
+			);
+			const registrar = DomainProviderResolver.getProviderById(record.provider);
+			if (registrar.provisionDns) {
+				await registrar.provisionDns(record.domainName);
+			}
+			await db
+				.update(customerDomains)
+				.set({ dnsProvisioned: true, updatedAt: new Date() })
+				.where(eq(customerDomains.id, record.id));
+			return { success: true };
+		}),
+
 	listDnsRecords: protectedProcedure
-		.input(
-			z.object({
-				domainName: z.string().min(3),
-				take: z.number().int().min(1).max(200).default(100),
-				skip: z.number().int().min(0).default(0),
-			}),
-		)
+		.input(z.object({ domainName: z.string().min(3) }))
 		.query(async ({ ctx, input }) => {
 			const record = await assertDomainOwnership(
 				input.domainName,
 				ctx.session.activeOrganizationId,
 			);
-			return listSpaceshipDnsRecords(record.domainName, input.take, input.skip);
+			const registrar = DomainProviderResolver.getProviderById(record.provider);
+			return registrar.listDnsRecords(record.domainName);
 		}),
 
 	saveDnsRecords: protectedProcedure
@@ -393,7 +433,25 @@ export const domainResellerRouter = createTRPCRouter({
 				input.domainName,
 				ctx.session.activeOrganizationId,
 			);
-			await saveSpaceshipDnsRecords(record.domainName, input.items, input.force);
+			const registrar = DomainProviderResolver.getProviderById(record.provider);
+			for (const item of input.items) {
+				const value =
+					item.value ||
+					item.address ||
+					item.cname ||
+					item.exchange ||
+					item.nameserver ||
+					item.aliasName ||
+					item.pointer ||
+					"";
+				await registrar.saveDnsRecord(record.domainName, {
+					type: item.type,
+					name: item.name,
+					value,
+					ttl: item.ttl ?? 3600,
+					priority: item.preference,
+				});
+			}
 			await writeDomainAuditLog({
 				actorId: ctx.user.id,
 				actorEmail: ctx.user.email,
@@ -417,7 +475,30 @@ export const domainResellerRouter = createTRPCRouter({
 				input.domainName,
 				ctx.session.activeOrganizationId,
 			);
-			await deleteSpaceshipDnsRecords(record.domainName, input.items);
+			const registrar = DomainProviderResolver.getProviderById(record.provider);
+			for (const item of input.items) {
+				await registrar.deleteDnsRecord(record.domainName, {
+					id: item.id !== undefined ? String(item.id) : undefined,
+					line: typeof item.line === "number" ? item.line : undefined,
+					type: String(item.type || "A"),
+					name: String(item.name || "@"),
+					value: String(
+						item.value ||
+							item.address ||
+							item.cname ||
+							item.exchange ||
+							item.nameserver ||
+							"",
+					),
+					ttl: typeof item.ttl === "number" ? item.ttl : 3600,
+					priority:
+						typeof item.priority === "number"
+							? item.priority
+							: typeof item.preference === "number"
+								? item.preference
+								: undefined,
+				});
+			}
 			await writeDomainAuditLog({
 				actorId: ctx.user.id,
 				actorEmail: ctx.user.email,
@@ -429,4 +510,3 @@ export const domainResellerRouter = createTRPCRouter({
 			return { success: true };
 		}),
 });
-

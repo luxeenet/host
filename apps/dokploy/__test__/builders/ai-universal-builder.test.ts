@@ -2,11 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+	applySafeWorkspaceRecoveryAction,
 	diagnoseAndPlanRecovery,
 	discoverRepositoryArchitecture,
 	generateValidatedAiDeploymentPlan,
 	inspectZipBufferForDeployment,
 	isRecoveryActionPolicyAllowed,
+	parseListeningPortsFromProcNetTcp,
 	redactSecretsFromText,
 	validateDeploymentPlanSafety,
 } from "@dokploy/server";
@@ -331,6 +333,46 @@ describe("HatDot AI-Powered Universal Builder — 24-Fixture Suite", () => {
 		const hugoRes = await discoverRepositoryArchitecture({ rootDirectory: hugoDir, enableAi: false });
 		expect(hugoRes.components[0]?.framework).toBe("Hugo");
 		expect(hugoRes.components[0]?.role).toBe("static");
+	});
+
+	it("diagnoses & safely recovers npm ETARGET (@types/*) and ERESOLVE, and parses container listening ports", async () => {
+		const etarget = await diagnoseAndPlanRecovery({
+			rawLogs: "npm error code ETARGET\nnpm error notarget No matching version found for @types/react-dom@^18.3.15.",
+			attemptNumber: 0,
+		});
+		expect(etarget.canAutoRetry).toBe(true);
+		expect(etarget.autoApplicableActions[0]?.actionType).toBe("relax_package_version");
+		expect(etarget.autoApplicableActions[0]?.targetField).toBe("@types/react-dom");
+
+		const ws = track({
+			"package.json": JSON.stringify({
+				name: "pamtok",
+				devDependencies: { "@types/react-dom": "^18.3.15" },
+			}),
+		});
+		const applied = applySafeWorkspaceRecoveryAction(
+			ws,
+			etarget.autoApplicableActions[0]!,
+		);
+		expect(applied.applied).toBe(true);
+		const updatedPkg = JSON.parse(fs.readFileSync(path.join(ws, "package.json"), "utf8"));
+		expect(updatedPkg.devDependencies["@types/react-dom"]).toBe("latest");
+
+		const eresolve = await diagnoseAndPlanRecovery({
+			rawLogs: "npm error code ERESOLVE\nnpm error ERESOLVE unable to resolve dependency tree",
+			attemptNumber: 0,
+		});
+		expect(eresolve.canAutoRetry).toBe(true);
+		expect(eresolve.autoApplicableActions[0]?.actionType).toBe("npm_legacy_peer_deps");
+
+		// /proc/net/tcp parsing: 0x104D = 4173, 0x1F90 = 8080, 0x0016 = 22 (filtered < 80)
+		const procTcp = [
+			"  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
+			"   0: 00000000:104D 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12345 1 00000000 100 0 0 10 0",
+			"   1: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12346 1 00000000 100 0 0 10 0",
+			"   2: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12347 1 00000000 100 0 0 10 0",
+		].join("\n");
+		expect(parseListeningPortsFromProcNetTcp(procTcp)).toEqual([4173, 8080]);
 	});
 });
 

@@ -5,6 +5,8 @@
  * deterministically + via configured AI model, and proposes ONLY policy-bounded
  * configuration overrides (never arbitrary host shell execution).
  */
+import fs from "node:fs";
+import path from "node:path";
 import { z } from "zod";
 import { getAiGlobalSettings, runAiTask } from "./manager";
 import { redactSecretsFromText } from "./secret-redactor";
@@ -18,6 +20,8 @@ export const RecoveryActionSchema = z.object({
 		"publish_directory_override",
 		"port_override",
 		"node_version_override",
+		"relax_package_version",
+		"npm_legacy_peer_deps",
 		"manual_action_required",
 	]),
 	targetField: z.string().min(1),
@@ -46,6 +50,50 @@ export function isRecoveryActionPolicyAllowed(action: RecoveryAction): boolean {
 }
 
 function deterministicFailureDiagnosis(redactedLog: string): FailureDiagnosis {
+	// 1. npm ETARGET: No matching version found for <pkg>@<ver>
+	const etargetMatch =
+		/notarget\s+No matching version found for\s+(@?[^@\s]+(?:\/[^@\s]+)?)@([^\s.]+(?:\.[^\s]+)*)/i.exec(
+			redactedLog,
+		);
+	if (etargetMatch?.[1]) {
+		const pkgName = etargetMatch[1];
+		const isTypesPkg = pkgName.startsWith("@types/");
+		return {
+			failureStage: "install",
+			rootCause: `npm package version "${pkgName}@${etargetMatch[2]}" does not exist in the npm registry (ETARGET).`,
+			summaryForCustomer: `Dependency "${pkgName}" requested a non-existent version (${etargetMatch[2]}).`,
+			recommendedActions: [
+				{
+					actionType: isTypesPkg ? "relax_package_version" : "manual_action_required",
+					targetField: pkgName,
+					proposedValue: "latest",
+					reason: isTypesPkg
+						? `Relax non-existent @types package version for ${pkgName} to "latest" in isolated build workspace.`
+						: `Update ${pkgName} in package.json to a published npm version.`,
+					safeToAutoApply: isTypesPkg,
+				},
+			],
+		};
+	}
+
+	// 2. npm ERESOLVE: Peer dependency tree conflict
+	if (/ERESOLVE|unable to resolve dependency tree/i.test(redactedLog)) {
+		return {
+			failureStage: "install",
+			rootCause: "npm peer dependency resolution conflict (ERESOLVE).",
+			summaryForCustomer: "npm encountered conflicting peer dependency versions.",
+			recommendedActions: [
+				{
+					actionType: "npm_legacy_peer_deps",
+					targetField: "NPM_CONFIG_LEGACY_PEER_DEPS",
+					proposedValue: "true",
+					reason: "Enable legacy-peer-deps in isolated build environment.",
+					safeToAutoApply: true,
+				},
+			],
+		};
+	}
+
 	if (/ERR_PNPM_NO_LOCKFILE|pnpm-lock\.yaml/i.test(redactedLog)) {
 		return {
 			failureStage: "install",
@@ -176,5 +224,62 @@ export async function diagnoseAndPlanRecovery(params: {
 		aiProviderType,
 		aiModelId,
 	};
+}
+
+/**
+ * Applies ONLY bounded, policy-approved recovery actions inside the isolated
+ * build workspace (never touches customer Git repositories or host system).
+ */
+export function applySafeWorkspaceRecoveryAction(
+	buildAppDir: string,
+	action: RecoveryAction,
+): { applied: boolean; envOverrides?: Record<string, string>; summary: string } {
+	if (!isRecoveryActionPolicyAllowed(action)) {
+		return { applied: false, summary: "Action rejected by recovery policy." };
+	}
+
+	if (action.actionType === "npm_legacy_peer_deps") {
+		return {
+			applied: true,
+			envOverrides: { NPM_CONFIG_LEGACY_PEER_DEPS: "true" },
+			summary: "Set NPM_CONFIG_LEGACY_PEER_DEPS=true for build retry.",
+		};
+	}
+
+	if (
+		action.actionType === "relax_package_version" &&
+		action.targetField.startsWith("@types/")
+	) {
+		const pkgPath = path.join(buildAppDir, "package.json");
+		if (!fs.existsSync(pkgPath)) {
+			return { applied: false, summary: "package.json not found in build workspace." };
+		}
+		try {
+			const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as {
+				dependencies?: Record<string, string>;
+				devDependencies?: Record<string, string>;
+			};
+			let modified = false;
+			if (pkg.devDependencies?.[action.targetField]) {
+				pkg.devDependencies[action.targetField] = "latest";
+				modified = true;
+			}
+			if (pkg.dependencies?.[action.targetField]) {
+				pkg.dependencies[action.targetField] = "latest";
+				modified = true;
+			}
+			if (modified) {
+				fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2), "utf8");
+				return {
+					applied: true,
+					summary: `Relaxed ${action.targetField} to "latest" in isolated build workspace package.json.`,
+				};
+			}
+		} catch {
+			return { applied: false, summary: "Failed to parse package.json." };
+		}
+	}
+
+	return { applied: false, summary: "No workspace mutation needed." };
 }
 

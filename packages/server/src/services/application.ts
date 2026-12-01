@@ -12,6 +12,8 @@ import {
 	analyzeAndRecordApplicationPlan,
 	diagnoseFailedDeployment,
 } from "./ai-intelligence/orchestrator";
+import { autoAlignApplicationPortOn502 } from "./ai-intelligence/port-aligner";
+import { applySafeWorkspaceRecoveryAction } from "./ai-intelligence/recovery-engine";
 import {
 	getBuildCommand,
 	mechanizeDockerContainer,
@@ -621,11 +623,64 @@ export const deployApplication = async ({
 
 		command += await getBuildCommand(application);
 
-		const commandWithLog = `(${command}) >> ${deployment.logPath} 2>&1`;
-		if (serverId) {
-			await execAsyncRemote(serverId, commandWithLog);
-		} else {
-			await execAsync(commandWithLog);
+		const runBuildCommand = async (cmd: string) => {
+			const commandWithLog = `(${cmd}) >> ${deployment.logPath} 2>&1`;
+			if (serverId) {
+				await execAsyncRemote(serverId, commandWithLog);
+			} else {
+				await execAsync(commandWithLog);
+			}
+		};
+
+		try {
+			await runBuildCommand(command);
+		} catch (firstBuildErr) {
+			let recovered = false;
+			if (!serverId && fs.existsSync(deployment.logPath)) {
+				try {
+					const failTail = fs.readFileSync(deployment.logPath, "utf8").slice(-8000);
+					const rec = await diagnoseFailedDeployment({
+						organizationId: application.environment.project.organizationId,
+						applicationId: application.applicationId,
+						deploymentId: deployment.deploymentId,
+						rawLogs: failTail,
+						framework: currentPlan?.framework,
+						buildType: application.buildType,
+						attemptNumber: 0,
+					});
+					if (rec.canAutoRetry && rec.autoApplicableActions.length > 0) {
+						const envExports: string[] = [];
+						const summaries: string[] = [];
+						for (const act of rec.autoApplicableActions) {
+							const applied = applySafeWorkspaceRecoveryAction(buildAppDir, act);
+							if (applied.applied) {
+								summaries.push(applied.summary);
+								if (applied.envOverrides) {
+									for (const [k, v] of Object.entries(applied.envOverrides)) {
+										envExports.push(`export ${k}="${v}"`);
+									}
+								}
+							}
+						}
+						if (summaries.length > 0) {
+							await appendDeploymentLog(
+								deployment.logPath,
+								`\n[HatDot Auto-Recovery] Applying bounded safe fix and retrying build once:\n  - ${summaries.join("\n  - ")}\n`,
+								serverId,
+							);
+							const retryPrefix =
+								envExports.length > 0 ? `${envExports.join("; ")}; ` : "";
+							await runBuildCommand(`${retryPrefix}${command}`);
+							recovered = true;
+						}
+					}
+				} catch {
+					// If recovery itself fails, fall through and throw original build error
+				}
+			}
+			if (!recovered) {
+				throw firstBuildErr;
+			}
 		}
 
 		// Stage 4: Image Creation
@@ -742,10 +797,50 @@ Testing HTTP upstream reachability through routing layer...
 `;
 			await appendDeploymentLog(deployment.logPath, stage7Log, serverId);
 
-			const verifyResult = await verifyApplicationLiveUrl(applicationId, {
+			let verifyResult = await verifyApplicationLiveUrl(applicationId, {
 				maxRetries: 8,
 				retryDelayMs: 2500,
 			});
+
+			// Automatic Port Mismatch Detection & Self-Healing on 502/504
+			if (
+				!verifyResult.isLive &&
+				verifyResult.checks.deploymentHealthy &&
+				!verifyResult.checks.appResponding &&
+				(verifyResult.details?.includes("502") ||
+					verifyResult.statusCode === 502 ||
+					verifyResult.statusCode === 504 ||
+					verifyResult.details?.includes("504"))
+			) {
+				try {
+					const remoteDocker = await getRemoteDocker(serverId);
+					const runningContainers = await remoteDocker.listContainers({
+						filters: JSON.stringify({
+							label: [`com.docker.swarm.service.name=${application.appName}`],
+						}),
+					});
+					if (runningContainers[0]?.Id) {
+						const portAlign = await autoAlignApplicationPortOn502({
+							applicationId,
+							remoteDocker,
+							containerId: runningContainers[0].Id,
+						});
+						if (portAlign.aligned && portAlign.detectedPort) {
+							await appendDeploymentLog(
+								deployment.logPath,
+								`\n[HatDot Auto-Port Alignment] Container is listening on port ${portAlign.detectedPort} (was ${portAlign.previousPort}). Updated Traefik upstream routing automatically and re-verifying...\n`,
+								serverId,
+							);
+							verifyResult = await verifyApplicationLiveUrl(applicationId, {
+								maxRetries: 4,
+								retryDelayMs: 2000,
+							});
+						}
+					}
+				} catch {
+					// Fall through to detailed 502 diagnostic below
+				}
+			}
 
 			// Check if Traefik returned 502 Bad Gateway or 504 Gateway Timeout
 			if (
@@ -1179,10 +1274,50 @@ Testing HTTP upstream reachability through routing layer...
 `;
 			await appendDeploymentLog(deployment.logPath, stage7Log, serverId);
 
-			const verifyResult = await verifyApplicationLiveUrl(applicationId, {
+			let verifyResult = await verifyApplicationLiveUrl(applicationId, {
 				maxRetries: 8,
 				retryDelayMs: 2500,
 			});
+
+			// Automatic Port Mismatch Detection & Self-Healing on 502/504
+			if (
+				!verifyResult.isLive &&
+				verifyResult.checks.deploymentHealthy &&
+				!verifyResult.checks.appResponding &&
+				(verifyResult.details?.includes("502") ||
+					verifyResult.statusCode === 502 ||
+					verifyResult.statusCode === 504 ||
+					verifyResult.details?.includes("504"))
+			) {
+				try {
+					const remoteDocker = await getRemoteDocker(serverId);
+					const runningContainers = await remoteDocker.listContainers({
+						filters: JSON.stringify({
+							label: [`com.docker.swarm.service.name=${application.appName}`],
+						}),
+					});
+					if (runningContainers[0]?.Id) {
+						const portAlign = await autoAlignApplicationPortOn502({
+							applicationId,
+							remoteDocker,
+							containerId: runningContainers[0].Id,
+						});
+						if (portAlign.aligned && portAlign.detectedPort) {
+							await appendDeploymentLog(
+								deployment.logPath,
+								`\n[HatDot Auto-Port Alignment] Container is listening on port ${portAlign.detectedPort} (was ${portAlign.previousPort}). Updated Traefik upstream routing automatically and re-verifying...\n`,
+								serverId,
+							);
+							verifyResult = await verifyApplicationLiveUrl(applicationId, {
+								maxRetries: 4,
+								retryDelayMs: 2000,
+							});
+						}
+					}
+				} catch {
+					// Fall through to detailed 502 diagnostic below
+				}
+			}
 
 			// Check if Traefik returned 502 Bad Gateway or 504 Gateway Timeout
 			if (

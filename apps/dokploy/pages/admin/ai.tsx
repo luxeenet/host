@@ -13,6 +13,7 @@ import {
 	Save,
 	ShieldCheck,
 	Trash2,
+	XCircle,
 	Zap,
 } from "lucide-react";
 import { AdminLayout } from "@/components/layouts/admin-layout";
@@ -484,17 +485,27 @@ export default function AdminAiIntelligencePage() {
 							</CardHeader>
 							<CardContent className="divide-y divide-border">
 								{statsQuery.data?.recentLogs.map((l) => (
-									<div key={l.id} className="py-2.5 text-xs flex items-center justify-between gap-3">
-										<div>
-											<span className="font-mono font-semibold">{l.taskKey}</span> •{" "}
-											<span>{l.providerType}/{l.modelId}</span> •{" "}
-											<span className="text-muted-foreground">{l.totalTokens} tokens</span>
+									<div key={l.id} className="py-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+										<div className="space-y-0.5 min-w-0">
+											<div>
+												<span className="font-mono font-semibold">{l.taskKey}</span> •{" "}
+												<span>{l.providerType}/{l.modelId}</span> •{" "}
+												<span className="text-muted-foreground">{l.totalTokens} tokens</span> •{" "}
+												<span className="text-muted-foreground">{new Date(l.createdAt).toLocaleString()}</span>
+											</div>
+											{l.errorMessage && (
+												<div className="text-destructive break-all">{l.errorMessage}</div>
+											)}
 										</div>
 										<div className="flex items-center gap-2 shrink-0">
 											<Badge variant={l.status === "failed" ? "destructive" : "outline"}>
 												{l.status}
 											</Badge>
-											<CheckCircle2 className="size-3.5 text-emerald-500" />
+											{l.status === "failed" ? (
+												<XCircle className="size-3.5 text-destructive" />
+											) : (
+												<CheckCircle2 className="size-3.5 text-emerald-500" />
+											)}
 										</div>
 									</div>
 								))}

@@ -37,6 +37,11 @@ const responseCache = new Map<
 	{ content: string; model: string; providerType: string; expiresAt: number }
 >();
 
+const failureCooldownCache = new Map<
+	string,
+	{ error: string; expiresAt: number }
+>();
+
 function safeDecrypt(stored: string | null): string {
 	if (!stored) return "";
 	try {
@@ -399,6 +404,15 @@ export async function runAiTask(params: {
 		};
 	}
 
+	const recentFailure = failureCooldownCache.get(requestHash);
+	if (recentFailure && recentFailure.expiresAt > Date.now()) {
+		return {
+			usedAi: false,
+			content: "",
+			error: recentFailure.error,
+		};
+	}
+
 	const [route, enabledProviders] = await Promise.all([
 		db.query.aiTaskRoutes.findFirst({
 			where: eq(aiTaskRoutes.taskKey, params.taskKey),
@@ -588,6 +602,11 @@ export async function runAiTask(params: {
 			}
 		}
 	}
+
+	failureCooldownCache.set(requestHash, {
+		error: lastError,
+		expiresAt: Date.now() + 2 * 60 * 1000,
+	});
 
 	return {
 		usedAi: false,

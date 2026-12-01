@@ -216,10 +216,19 @@ class OpenAIChatCompletionsAdapter implements AiProviderAdapter {
 				};
 			}
 			const models = (data.data ?? []).map((m) => m.id).slice(0, 20);
+			// Also verify chat completion works (catches 402 Insufficient Balance / invalid model)
+			await this.complete(config, {
+				model: config.model,
+				systemPrompt: "Reply OK.",
+				userPrompt: "Ping",
+				maxTokens: 4,
+				temperature: 0,
+				timeoutMs: 12000,
+			});
 			return {
 				success: true,
 				status: res.status,
-				message: `Connected to ${this.providerType} (${models.length} models available).`,
+				message: `Connected to ${this.providerType} (${config.model} verified, ${models.length} models available).`,
 				availableModels: models,
 				latencyMs: Date.now() - start,
 			};

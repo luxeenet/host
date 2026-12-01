@@ -8,6 +8,7 @@ import {
 	getAiGlobalSettings,
 	getAiUsageAndStats,
 	getBuildAppDirectory,
+	inspectZipBufferForDeployment,
 	listAiProvidersSanitized,
 	listAiTaskRoutes,
 	listApplicationAnalysisRuns,
@@ -18,6 +19,7 @@ import {
 } from "@dokploy/server";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { zfd } from "zod-form-data";
 import {
 	createTRPCRouter,
 	platformAdminProcedure,
@@ -219,6 +221,34 @@ export const aiIntelligenceRouter = createTRPCRouter({
 				app.applicationId,
 				ctx.session.activeOrganizationId,
 			);
+		}),
+
+	inspectZipUpload: protectedProcedure
+		.input(
+			zfd.formData({
+				applicationId: z.string(),
+				zip: zfd.file(),
+			}),
+		)
+		.mutation(async ({ ctx, input }) => {
+			const app = await findApplicationById(input.applicationId);
+			if (
+				!app ||
+				app.environment.project.organizationId !==
+					ctx.session.activeOrganizationId
+			) {
+				throw new TRPCError({
+					code: "NOT_FOUND",
+					message: "Application not found or access denied.",
+				});
+			}
+			const arrayBuffer = await input.zip.arrayBuffer();
+			return inspectZipBufferForDeployment({
+				buffer: Buffer.from(arrayBuffer),
+				organizationId: ctx.session.activeOrganizationId,
+				applicationId: app.applicationId,
+				enableAi: true,
+			});
 		}),
 });
 

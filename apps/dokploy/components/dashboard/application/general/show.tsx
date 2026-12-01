@@ -1,14 +1,18 @@
 import {
 	Ban,
 	CheckCircle2,
+	ChevronDown,
+	ChevronUp,
 	Hammer,
 	RefreshCcw,
 	Rocket,
 	Terminal,
 } from "lucide-react";
+import { useState } from "react";
 import { useRouter } from "next/router";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 import { toast } from "sonner";
+import { AiDeploymentIntelligenceCard } from "@/components/dashboard/application/ai-deployment-intelligence";
 import { ShowBuildChooseForm } from "@/components/dashboard/application/build/show";
 import { DeploymentPreflightCard } from "@/components/dashboard/application/general/preflight-card";
 import { LiveStatusCard } from "@/components/dashboard/application/general/live-status-card";
@@ -32,6 +36,7 @@ interface Props {
 
 export const ShowGeneralApplication = ({ applicationId }: Props) => {
 	const router = useRouter();
+	const [showAdvancedBuild, setShowAdvancedBuild] = useState(false);
 	const { data: permissions } = api.user.getPermissions.useQuery();
 	const canDeploy = permissions?.deployment.create ?? false;
 	const canUpdateService = permissions?.service.create ?? false;
@@ -332,10 +337,27 @@ export const ShowGeneralApplication = ({ applicationId }: Props) => {
 					)}
 				</CardContent>
 			</Card>
-			<DeploymentPreflightCard applicationId={applicationId} />
 			<LiveStatusCard applicationId={applicationId} />
 			<ShowProviderForm applicationId={applicationId} />
-			<ShowBuildChooseForm applicationId={applicationId} />
+			<AiDeploymentIntelligenceCard applicationId={applicationId} />
+			<DeploymentPreflightCard applicationId={applicationId} />
+			<div className="space-y-3">
+				<Button
+					type="button"
+					variant="outline"
+					size="sm"
+					onClick={() => setShowAdvancedBuild((v) => !v)}
+					className="w-full sm:w-auto justify-between"
+				>
+					<span>Advanced Build & Runtime Settings</span>
+					{showAdvancedBuild ? (
+						<ChevronUp className="ml-2 size-4" />
+					) : (
+						<ChevronDown className="ml-2 size-4" />
+					)}
+				</Button>
+				{showAdvancedBuild && <ShowBuildChooseForm applicationId={applicationId} />}
+			</div>
 		</>
 	);
 };

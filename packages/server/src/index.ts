@@ -119,6 +119,7 @@ export * from "./services/ai-intelligence/project-discovery";
 export * from "./services/ai-intelligence/ai-planner";
 export * from "./services/ai-intelligence/recovery-engine";
 export * from "./services/ai-intelligence/orchestrator";
+export * from "./services/ai-intelligence/zip-inspector";
 export * from "./setup/config-paths";
 export * from "./setup/forward-auth-setup";
 export * from "./setup/monitoring-setup";

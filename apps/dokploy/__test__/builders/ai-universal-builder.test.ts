@@ -5,10 +5,12 @@ import {
 	diagnoseAndPlanRecovery,
 	discoverRepositoryArchitecture,
 	generateValidatedAiDeploymentPlan,
+	inspectZipBufferForDeployment,
 	isRecoveryActionPolicyAllowed,
 	redactSecretsFromText,
 	validateDeploymentPlanSafety,
 } from "@dokploy/server";
+import AdmZip from "adm-zip";
 import { afterEach, describe, expect, it } from "vitest";
 import { appRouter } from "@/server/api/root";
 
@@ -256,6 +258,32 @@ describe("HatDot AI-Powered Universal Builder — 24-Fixture Suite", () => {
 
 		await expect(caller.aiIntelligence.listProviders()).rejects.toThrow();
 		await expect(caller.aiIntelligence.getGlobalSettings()).rejects.toThrow();
+	});
+
+	it("auto-detects application framework, build strategy, and wrapper folder from uploaded ZIP buffer", async () => {
+		const zip = new AdmZip();
+		zip.addFile(
+			"my-react-app-main/package.json",
+			Buffer.from(
+				JSON.stringify({
+					name: "my-react-app",
+					dependencies: { react: "^18.2.0", vite: "^5.0.0" },
+					scripts: { build: "vite build" },
+				}),
+			),
+		);
+		const buffer = zip.toBuffer();
+
+		const res = await inspectZipBufferForDeployment({
+			buffer,
+			enableAi: false,
+		});
+
+		expect(res.suggestedDropBuildPath).toBe("./my-react-app-main");
+		expect(res.primaryComponent?.framework).toBe("React");
+		expect(res.primaryComponent?.role).toBe("frontend");
+		expect(res.suggestedBuildType).toBe("static");
+		expect(res.suggestedPublishDirectory).toBe("dist");
 	});
 });
 

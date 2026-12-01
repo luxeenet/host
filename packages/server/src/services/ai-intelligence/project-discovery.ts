@@ -641,7 +641,7 @@ export async function discoverRepositoryArchitecture(params: {
 
 	const overallConfidence = Math.round(
 		components.reduce((acc, c) => acc + c.confidenceScore, 0) /
-			Math.max(1, components.length),
+		Math.max(1, components.length),
 	);
 
 	if (projectType === "unknown") {

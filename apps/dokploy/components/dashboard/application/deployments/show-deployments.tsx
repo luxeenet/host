@@ -26,6 +26,7 @@ import {
 	CardTitle,
 } from "@/components/ui/card";
 import { api, type RouterOutputs } from "@/utils/api";
+import { AiDeploymentIntelligenceCard } from "../ai-deployment-intelligence";
 import { ShowRollbackSettings } from "../rollbacks/show-rollback-settings";
 import { CancelQueues } from "./cancel-queues";
 import { ClearDeployments } from "./clear-deployments";
@@ -261,6 +262,10 @@ export const ShowDeployments = ({
 							</div>
 						</div>
 					</div>
+				)}
+
+				{type === "application" && (
+					<AiDeploymentIntelligenceCard applicationId={id} />
 				)}
 
 				{isLoadingDeployments ? (

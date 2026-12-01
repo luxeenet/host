@@ -396,6 +396,130 @@ function classifyPackageJson(pkgRaw: string, relDir: string, allFiles: string[])
 		};
 	}
 
+	// Live Server / Static Server (e.g. live-server, http-server, serve, vite preview)
+	const startAndDev = `${scripts.start || ""} ${scripts.dev || ""}`.toLowerCase();
+	if (
+		deps["live-server"] ||
+		deps["http-server"] ||
+		deps.serve ||
+		/\b(live-server|http-server|serve|browser-sync|vite preview)\b/.test(startAndDev)
+	) {
+		const isCompiled = Boolean(scripts.build);
+		evidence.push("Live/static server package or script detected");
+		return {
+			name,
+			directory: relDir,
+			role: isCompiled ? "static" : "backend",
+			framework: "Live Server",
+			language: deps.typescript ? "TypeScript" : "JavaScript",
+			packageManager: pm,
+			buildStrategy: isCompiled ? "static" : "railpack",
+			installCommand: `${pm} install`,
+			buildCommand: isCompiled ? `${pm} run build` : undefined,
+			startCommand: scripts.start
+				? `${pm} run start`
+				: "npx serve -s . -l $PORT",
+			outputDirectory: isCompiled ? "dist" : ".",
+			suggestedPort: 3000,
+			requiresPublicPort: true,
+			certainty: "confirmed",
+			confidenceScore: 90,
+			evidence,
+			dependsOn: [],
+		};
+	}
+
+	// Non-framework Static Site that requires compilation (Tailwind CLI, Sass, Parcel, esbuild, Webpack, Gulp, 11ty, Vite vanilla)
+	const staticBuildTools = [
+		"@11ty/eleventy",
+		"tailwindcss",
+		"@tailwindcss/cli",
+		"sass",
+		"postcss-cli",
+		"parcel",
+		"esbuild",
+		"webpack",
+		"gulp",
+		"grunt",
+		"vite",
+	];
+	const matchedStaticTool = staticBuildTools.find((t) => deps[t]);
+	if (
+		(matchedStaticTool && !scripts.start) ||
+		(relDir === "." && Boolean(scripts.build) && !scripts.start && !pkg.main)
+	) {
+		const fw = deps["@11ty/eleventy"]
+			? "Eleventy (11ty)"
+			: deps.tailwindcss || deps["@tailwindcss/cli"]
+				? "Tailwind Static Site"
+				: "Compiled Static Site";
+		const buildStr = String(scripts.build || "");
+		const outDir = /\b_site\b/.test(buildStr)
+			? "_site"
+			: /\bpublic\b/.test(buildStr)
+				? "public"
+				: /\bbuild\b/.test(buildStr)
+					? "build"
+					: /\bout\b/.test(buildStr)
+						? "out"
+						: allFiles.includes(`${prefix}public/index.html`)
+							? "public"
+							: allFiles.includes(`${prefix}build/index.html`)
+								? "build"
+								: "dist";
+		evidence.push(
+			matchedStaticTool
+				? `Static compiler/bundler detected: ${matchedStaticTool}`
+				: "Non-framework build script without server start",
+		);
+		return {
+			name,
+			directory: relDir,
+			role: "static",
+			framework: fw,
+			language: deps.typescript ? "TypeScript" : "JavaScript",
+			packageManager: pm,
+			buildStrategy: "static",
+			installCommand: `${pm} install`,
+			buildCommand: scripts.build ? `${pm} run build` : undefined,
+			outputDirectory: outDir,
+			requiresPublicPort: true,
+			certainty: "confirmed",
+			confidenceScore: 90,
+			evidence,
+			dependsOn: [],
+		};
+	}
+
+	// Non-framework Node.js / TypeScript / Bun server (no Express/Nest, just node/tsx/start/main)
+	const vanillaEntry = ["server.js", "app.js", "index.js", "main.js", "src/index.ts", "index.ts"].find(
+		(e) => allFiles.includes(`${prefix}${e}`),
+	);
+	if (scripts.start || pkg.main || (relDir === "." && vanillaEntry)) {
+		const entry = String(pkg.main || vanillaEntry || "index.js");
+		evidence.push(
+			scripts.start ? "package.json start script" : `Entry point: ${entry}`,
+		);
+		return {
+			name,
+			directory: relDir,
+			role: "backend",
+			framework: deps.typescript ? "TypeScript (Vanilla)" : "Node.js (Vanilla)",
+			language: deps.typescript ? "TypeScript" : "JavaScript",
+			packageManager: pm,
+			buildStrategy: "railpack",
+			installCommand: `${pm} install`,
+			buildCommand: scripts.build ? `${pm} run build` : undefined,
+			startCommand: scripts.start ? `${pm} run start` : `node ${entry}`,
+			suggestedPort: 3000,
+			requiresPublicPort: true,
+			certainty: "strong_inference",
+			confidenceScore: 86,
+			evidence,
+			dependsOn: [],
+		};
+	}
+
 	// Shared library inside a monorepo (no start script, only build/types)
 	if (relDir !== "." && !scripts.start && !scripts.dev && depNames.length >= 0) {
 		return {
@@ -557,6 +681,136 @@ export async function discoverRepositoryArchitecture(params: {
 				evidence: [relPy],
 				dependsOn: [],
 			});
+		}
+	}
+
+	// Non-JS Static Site Generators (Hugo, MkDocs, Jekyll, Zola) & Non-Framework Runtimes (Vanilla Python, PHP, Deno, Procfile)
+	if (components.length === 0) {
+		if (files.includes("hugo.toml") || files.includes("hugo.yaml")) {
+			components.push({
+				name: "hugo-site",
+				directory: ".",
+				role: "static",
+				framework: "Hugo",
+				language: "Go/Markdown",
+				buildStrategy: "static",
+				buildCommand: "hugo --minify",
+				outputDirectory: "public",
+				requiresPublicPort: true,
+				certainty: "confirmed",
+				confidenceScore: 94,
+				evidence: ["hugo.toml / hugo.yaml"],
+				dependsOn: [],
+			});
+		} else if (files.includes("mkdocs.yml")) {
+			components.push({
+				name: "mkdocs-site",
+				directory: ".",
+				role: "static",
+				framework: "MkDocs",
+				language: "Python/Markdown",
+				buildStrategy: "static",
+				installCommand: "pip install mkdocs",
+				buildCommand: "mkdocs build",
+				outputDirectory: "site",
+				requiresPublicPort: true,
+				certainty: "confirmed",
+				confidenceScore: 92,
+				evidence: ["mkdocs.yml"],
+				dependsOn: [],
+			});
+		} else if (files.includes("_config.yml") && files.includes("Gemfile")) {
+			components.push({
+				name: "jekyll-site",
+				directory: ".",
+				role: "static",
+				framework: "Jekyll",
+				language: "Ruby",
+				packageManager: "bundler",
+				buildStrategy: "static",
+				installCommand: "bundle install",
+				buildCommand: "bundle exec jekyll build",
+				outputDirectory: "_site",
+				requiresPublicPort: true,
+				certainty: "confirmed",
+				confidenceScore: 92,
+				evidence: ["_config.yml", "Gemfile"],
+				dependsOn: [],
+			});
+		} else if (files.includes("deno.json") || files.includes("deno.jsonc")) {
+			components.push({
+				name: "deno-app",
+				directory: ".",
+				role: "backend",
+				framework: "Deno",
+				language: "TypeScript",
+				buildStrategy: "railpack",
+				startCommand: "deno task start",
+				suggestedPort: 8000,
+				requiresPublicPort: true,
+				certainty: "confirmed",
+				confidenceScore: 90,
+				evidence: ["deno.json"],
+				dependsOn: [],
+			});
+		} else if (files.includes("index.php") && !files.includes("composer.json") && !files.includes("wp-config-sample.php")) {
+			components.push({
+				name: "php-app",
+				directory: ".",
+				role: "backend",
+				framework: "PHP (Vanilla)",
+				language: "PHP",
+				buildStrategy: "railpack",
+				startCommand: "php -S 0.0.0.0:$PORT",
+				suggestedPort: 8080,
+				requiresPublicPort: true,
+				certainty: "confirmed",
+				confidenceScore: 88,
+				evidence: ["index.php"],
+				dependsOn: [],
+			});
+		} else if (files.includes("Procfile")) {
+			const procRaw = safeReadText(path.join(rootDir, "Procfile"));
+			const webLine = /^web:\s*(.+)$/m.exec(procRaw);
+			const workerLine = /^worker:\s*(.+)$/m.exec(procRaw);
+			components.push({
+				name: "procfile-app",
+				directory: ".",
+				role: webLine ? "backend" : "worker",
+				framework: "Procfile",
+				language: baseDetection.language || "Auto",
+				buildStrategy: "railpack",
+				startCommand: (webLine?.[1] || workerLine?.[1] || "").trim() || undefined,
+				suggestedPort: webLine ? 3000 : undefined,
+				requiresPublicPort: Boolean(webLine),
+				certainty: "confirmed",
+				confidenceScore: 90,
+				evidence: ["Procfile"],
+				dependsOn: [],
+			});
+		} else {
+			const pyEntry = ["main.py", "app.py", "server.py"].find((f) => files.includes(f));
+			if (pyEntry) {
+				components.push({
+					name: "python-app",
+					directory: ".",
+					role: "backend",
+					framework: "Python (Vanilla)",
+					language: "Python",
+					packageManager: "pip",
+					buildStrategy: "railpack",
+					installCommand: files.includes("requirements.txt")
+						? "pip install -r requirements.txt"
+						: undefined,
+					startCommand: `python ${pyEntry}`,
+					suggestedPort: 8000,
+					requiresPublicPort: true,
+					certainty: "strong_inference",
+					confidenceScore: 85,
+					evidence: [pyEntry],
+					dependsOn: [],
+				});
+			}
 		}
 	}
 

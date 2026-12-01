@@ -285,5 +285,52 @@ describe("HatDot AI-Powered Universal Builder — 24-Fixture Suite", () => {
 		expect(res.suggestedBuildType).toBe("static");
 		expect(res.suggestedPublishDirectory).toBe("dist");
 	});
+
+	it("detects live servers, vanilla non-framework apps, and compiled non-framework static sites", async () => {
+		// 1. Live Server
+		const liveDir = track({
+			"package.json": JSON.stringify({
+				name: "live-demo",
+				dependencies: { "live-server": "^1.2.2" },
+				scripts: { start: "live-server --port=3000" },
+			}),
+			"index.html": "<h1>Live</h1>",
+		});
+		const liveRes = await discoverRepositoryArchitecture({ rootDirectory: liveDir, enableAi: false });
+		expect(liveRes.components[0]?.framework).toBe("Live Server");
+		expect(liveRes.components[0]?.requiresPublicPort).toBe(true);
+
+		// 2. Compiled Non-Framework Static Site (Tailwind CSS CLI, no React/Vue)
+		const twDir = track({
+			"package.json": JSON.stringify({
+				name: "tailwind-landing",
+				devDependencies: { tailwindcss: "^3.4.0" },
+				scripts: { build: "npx tailwindcss -i ./src/input.css -o ./dist/output.css" },
+			}),
+		});
+		const twRes = await discoverRepositoryArchitecture({ rootDirectory: twDir, enableAi: false });
+		expect(twRes.components[0]?.role).toBe("static");
+		expect(twRes.components[0]?.framework).toBe("Tailwind Static Site");
+		expect(twRes.components[0]?.buildStrategy).toBe("static");
+
+		// 3. Vanilla Node.js Server (no Express/Nest)
+		const vanillaNodeDir = track({
+			"package.json": JSON.stringify({ name: "raw-http" }),
+			"server.js": "require('http').createServer((_,res)=>res.end('ok')).listen(3000)",
+		});
+		const vanillaNodeRes = await discoverRepositoryArchitecture({ rootDirectory: vanillaNodeDir, enableAi: false });
+		expect(vanillaNodeRes.components[0]?.framework).toBe("Node.js (Vanilla)");
+		expect(vanillaNodeRes.components[0]?.startCommand).toBe("node server.js");
+
+		// 4. Vanilla PHP & Hugo Static Site
+		const phpDir = track({ "index.php": "<?php echo 'Hello'; ?>" });
+		const phpRes = await discoverRepositoryArchitecture({ rootDirectory: phpDir, enableAi: false });
+		expect(phpRes.components[0]?.framework).toBe("PHP (Vanilla)");
+
+		const hugoDir = track({ "hugo.toml": "baseURL = 'https://example.com/'\n" });
+		const hugoRes = await discoverRepositoryArchitecture({ rootDirectory: hugoDir, enableAi: false });
+		expect(hugoRes.components[0]?.framework).toBe("Hugo");
+		expect(hugoRes.components[0]?.role).toBe("static");
+	});
 });
 

@@ -4,6 +4,7 @@ import { useRouter } from "next/router";
 import { type ReactNode, useState } from "react";
 import {
 	Activity,
+	Bot,
 	ChevronRight,
 	Cloud,
 	CreditCard,
@@ -43,6 +44,7 @@ export const ADMIN_NAV_ITEMS = [
 	{ label: "VPS Packages", icon: Zap, href: "/admin/vps/packages" },
 	{ label: "VPS Audit & Settings", icon: ShieldCheck, href: "/admin/vps/audit" },
 	{ label: "Domain Reseller", icon: Globe, href: "/admin/domains" },
+	{ label: "AI Intelligence", icon: Bot, href: "/admin/ai" },
 	{ label: "Cloudflare for SaaS", icon: Cloud, href: "/admin#cloudflare-saas" },
 	{ label: "Web Server Settings", icon: Settings, href: "/dashboard/settings/server" },
 	{ label: "Platform Control", icon: ShieldCheck, href: "/dashboard/home" },

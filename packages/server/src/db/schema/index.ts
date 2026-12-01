@@ -61,3 +61,5 @@ export * from "./integration-setting";
 export * from "./vps";
 // ─── HatDot Domain Reseller Module (Spaceship API) ─────────────
 export * from "./domain-reseller";
+// ─── HatDot AI Universal Builder Module ────────────────────────
+export * from "./ai-builder";

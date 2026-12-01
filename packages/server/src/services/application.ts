@@ -9,6 +9,10 @@ import {
 } from "../db/schema";
 import { getAdvancedStats } from "../monitoring/utils";
 import {
+	analyzeAndRecordApplicationPlan,
+	diagnoseFailedDeployment,
+} from "./ai-intelligence/orchestrator";
+import {
 	getBuildCommand,
 	mechanizeDockerContainer,
 } from "../utils/builders";
@@ -597,6 +601,22 @@ export const deployApplication = async ({
 			}
 			const stage1Log = formatDeploymentPlanLog(plan);
 			await appendDeploymentLog(deployment.logPath, stage1Log, serverId);
+
+			// Non-blocking AI discovery & validated plan recording
+			try {
+				const aiPlanRun = await analyzeAndRecordApplicationPlan({
+					organizationId: application.environment.project.organizationId,
+					applicationId: application.applicationId,
+					deploymentId: deployment.deploymentId,
+					rootDirectory: buildAppDir,
+				});
+				if (aiPlanRun.discovery.usedAi || aiPlanRun.discovery.components.length > 1) {
+					const aiLog = `\n[HatDot AI Intelligence] Project Type: ${aiPlanRun.plan.projectType} | Components: ${aiPlanRun.plan.components.map((c) => `${c.name}(${c.role})`).join(", ")} | Confidence: ${aiPlanRun.plan.confidenceScore}%\n`;
+					await appendDeploymentLog(deployment.logPath, aiLog, serverId);
+				}
+			} catch {
+				// Deterministic builder continues uninterrupted if AI is unavailable
+			}
 		}
 
 		command += await getBuildCommand(application);
@@ -915,6 +935,30 @@ Remediation:
 			const diagnosticReport = formatFailureDiagnosisReport(diagnosis);
 			await appendDeploymentLog(deployment.logPath, diagnosticReport, serverId);
 			failureDiagnosisMessage = `[${diagnosis.code}] ${diagnosis.errorMessage}`;
+
+			// Non-blocking AI failure diagnosis & bounded recovery recommendation
+			try {
+				const aiRecovery = await diagnoseFailedDeployment({
+					organizationId: application.environment.project.organizationId,
+					applicationId: application.applicationId,
+					deploymentId: deployment.deploymentId,
+					rawLogs: failureLog,
+					framework: currentPlan?.framework,
+					buildType: application.buildType,
+				});
+				if (aiRecovery.usedAi) {
+					const recText = aiRecovery.diagnosis.recommendedActions
+						.map((a) => `  - [${a.actionType}] ${a.targetField} => ${a.proposedValue} (${a.reason})`)
+						.join("\n");
+					await appendDeploymentLog(
+						deployment.logPath,
+						`\n[HatDot AI Diagnosis (${aiRecovery.aiProviderType}/${aiRecovery.aiModelId})]\nStage: ${aiRecovery.diagnosis.failureStage}\nRoot Cause: ${aiRecovery.diagnosis.rootCause}\nSummary: ${aiRecovery.diagnosis.summaryForCustomer}\n${recText ? `Recommended Actions:\n${recText}\n` : ""}`,
+						serverId,
+					);
+				}
+			} catch {
+				// Never block error reporting if AI diagnosis fails
+			}
 		} catch (diagErr) {
 			console.error("Failed to append structured failure diagnosis to deployment log:", diagErr);
 		}
@@ -1003,6 +1047,22 @@ export const rebuildApplication = async ({
 			}
 			const stage1Log = formatDeploymentPlanLog(plan);
 			await appendDeploymentLog(deployment.logPath, stage1Log, serverId);
+
+			// Non-blocking AI discovery & validated plan recording
+			try {
+				const aiPlanRun = await analyzeAndRecordApplicationPlan({
+					organizationId: application.environment.project.organizationId,
+					applicationId: application.applicationId,
+					deploymentId: deployment.deploymentId,
+					rootDirectory: buildAppDir,
+				});
+				if (aiPlanRun.discovery.usedAi || aiPlanRun.discovery.components.length > 1) {
+					const aiLog = `\n[HatDot AI Intelligence] Project Type: ${aiPlanRun.plan.projectType} | Components: ${aiPlanRun.plan.components.map((c) => `${c.name}(${c.role})`).join(", ")} | Confidence: ${aiPlanRun.plan.confidenceScore}%\n`;
+					await appendDeploymentLog(deployment.logPath, aiLog, serverId);
+				}
+			} catch {
+				// Deterministic builder continues uninterrupted if AI is unavailable
+			}
 		}
 
 		let command = "set -e;";

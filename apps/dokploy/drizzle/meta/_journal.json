@@ -1471,6 +1471,13 @@
       "when": 1792350000000,
       "tag": "0209_hatdot_multi_registrar_reseller_co_tz",
       "breakpoints": true
+    },
+    {
+      "idx": 210,
+      "version": "7",
+      "when": 1792360000000,
+      "tag": "0210_hatdot_ai_universal_builder",
+      "breakpoints": true
     }
   ]
 }

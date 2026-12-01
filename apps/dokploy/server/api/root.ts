@@ -71,6 +71,8 @@ import { vpsAdminRouter } from "./routers/vps-admin";
 // ─── HatDot Domain Reseller Module ────────────────────────────
 import { domainResellerRouter } from "./routers/domain-reseller";
 import { domainResellerAdminRouter } from "./routers/domain-reseller-admin";
+// ─── HatDot AI Universal Builder Module ────────────────────────
+import { aiIntelligenceRouter } from "./routers/ai-intelligence";
 /**
  * This is the primary router for your server.
  *
@@ -150,6 +152,8 @@ export const appRouter = createTRPCRouter({
 	// ─── HatDot Domain Reseller Module ──────────────────────────
 	domainReseller: domainResellerRouter,
 	domainResellerAdmin: domainResellerAdminRouter,
+	// ─── HatDot AI Universal Builder Module ──────────────────────
+	aiIntelligence: aiIntelligenceRouter,
 });
 
 // export type definition of API

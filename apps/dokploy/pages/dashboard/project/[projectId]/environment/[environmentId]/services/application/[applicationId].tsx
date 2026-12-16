@@ -35,6 +35,7 @@ import { DeleteService } from "@/components/dashboard/compose/delete-service";
 import { ContainerFreeMonitoring } from "@/components/dashboard/monitoring/free/container/show-free-container-monitoring";
 import { ContainerPaidMonitoring } from "@/components/dashboard/monitoring/paid/container/show-paid-container-monitoring";
 import { TransferService } from "@/components/dashboard/shared/transfer-service";
+import { Button } from "@/components/ui/button";
 
 const ShowClusterSettings = dynamic(
 	() =>
@@ -116,6 +117,10 @@ const Service = (
 	const router = useRouter();
 	const { projectId, environmentId } = router.query;
 	const [tab, setTab] = useState<TabState>(activeTab);
+	const [showAllTabs, setShowAllTabs] = useState<boolean>(() => {
+		const simpleTabs = new Set(["general", "domains", "deployments", "logs"]);
+		return !simpleTabs.has(activeTab);
+	});
 
 	useEffect(() => {
 		if (router.query.tab) {
@@ -326,31 +331,36 @@ const Service = (
 										router.push(newPath);
 									}}
 								>
-									<div className="flex flex-row items-center justify-between w-full overflow-auto">
+									<div className="flex flex-row items-center justify-between gap-3 w-full overflow-auto">
 										<TabsList className="flex gap-8 max-md:gap-4 justify-start">
-											<TabsTrigger value="general">General</TabsTrigger>
+											<TabsTrigger value="general">Overview</TabsTrigger>
 											{permissions?.domain.read && (
-												<TabsTrigger value="domains">Domains & HTTPS</TabsTrigger>
+												<TabsTrigger value="domains">Website Address</TabsTrigger>
 											)}
-											<TabsTrigger value="resources">Resources</TabsTrigger>
-											<TabsTrigger value="redirects">Redirects</TabsTrigger>
-											<TabsTrigger value="security">Security</TabsTrigger>
+											{showAllTabs && (
+												<>
+													<TabsTrigger value="resources">Resources</TabsTrigger>
+													<TabsTrigger value="redirects">Redirects</TabsTrigger>
+													<TabsTrigger value="security">Security</TabsTrigger>
+												</>
+											)}
 											{permissions?.deployment.read && (
 												<TabsTrigger value="deployments">
-													Deployments
+													Deploy History
 												</TabsTrigger>
 											)}
-											{permissions?.deployment.read && (
+											{showAllTabs && permissions?.deployment.read && (
 												<TabsTrigger value="preview-deployments">
 													Preview Deployments
 												</TabsTrigger>
 											)}
-											{(permissions?.volumeBackup.read || isPlatformAdmin) && (
-												<TabsTrigger value="storage">
-													Storage & Backups
-												</TabsTrigger>
-											)}
-											{permissions?.envVars.read && (
+											{showAllTabs &&
+												(permissions?.volumeBackup.read || isPlatformAdmin) && (
+													<TabsTrigger value="storage">
+														Storage & Backups
+													</TabsTrigger>
+												)}
+											{showAllTabs && permissions?.envVars.read && (
 												<TabsTrigger value="environment">
 													Environment
 												</TabsTrigger>
@@ -358,24 +368,34 @@ const Service = (
 											{permissions?.logs.read && (
 												<TabsTrigger value="logs">Logs</TabsTrigger>
 											)}
-											{permissions?.schedule.read && (
+											{showAllTabs && permissions?.schedule.read && (
 												<TabsTrigger value="schedules">Schedules</TabsTrigger>
 											)}
-											{data?.sourceType !== "docker" && (
+											{showAllTabs && data?.sourceType !== "docker" && (
 												<TabsTrigger value="patches">Patches</TabsTrigger>
 											)}
-											{permissions?.monitoring.read &&
+											{showAllTabs &&
+												permissions?.monitoring.read &&
 												((data?.serverId && isCloud) || !data?.server) && (
 													<TabsTrigger value="monitoring">
 														Monitoring
 													</TabsTrigger>
 												)}
-											{permissions?.service.create && (
+											{showAllTabs && permissions?.service.create && (
 												<TabsTrigger value="advanced">
 													Advanced Settings
 												</TabsTrigger>
 											)}
 										</TabsList>
+										<Button
+											type="button"
+											variant="ghost"
+											size="sm"
+											className="shrink-0 text-xs text-muted-foreground"
+											onClick={() => setShowAllTabs((v) => !v)}
+										>
+											{showAllTabs ? "Simple View" : "More Options"}
+										</Button>
 									</div>
 
 									<TabsContent value="general">

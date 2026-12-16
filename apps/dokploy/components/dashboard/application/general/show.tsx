@@ -112,7 +112,7 @@ export const ShowGeneralApplication = ({ applicationId }: Props) => {
 								</Button>
 							</DialogAction>
 						)}
-						{canDeploy && (
+						{canDeploy && showAdvancedBuild && (
 							<DialogAction
 								title="Reload Application"
 								description="Are you sure you want to reload this application?"
@@ -152,7 +152,7 @@ export const ShowGeneralApplication = ({ applicationId }: Props) => {
 								</Button>
 							</DialogAction>
 						)}
-						{canDeploy && (
+						{canDeploy && showAdvancedBuild && (
 							<DialogAction
 								title="Rebuild Application"
 								description="Are you sure you want to rebuild this application?"
@@ -275,20 +275,22 @@ export const ShowGeneralApplication = ({ applicationId }: Props) => {
 							</DialogAction>
 						) : null}
 					</TooltipProvider>
-					<DockerTerminalModal
-						appName={data?.appName || ""}
-						serverId={data?.serverId || ""}
-						serviceId={applicationId}
-					>
-						<Button
-							variant="outline"
-							className="flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-offset-2 col-span-2"
+					{showAdvancedBuild && (
+						<DockerTerminalModal
+							appName={data?.appName || ""}
+							serverId={data?.serverId || ""}
+							serviceId={applicationId}
 						>
-							<Terminal className="size-4 mr-1" />
-							Open Terminal
-						</Button>
-					</DockerTerminalModal>
-					{canUpdateService && (
+							<Button
+								variant="outline"
+								className="flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-offset-2 col-span-2"
+							>
+								<Terminal className="size-4 mr-1" />
+								Open Terminal
+							</Button>
+						</DockerTerminalModal>
+					)}
+					{canUpdateService && showAdvancedBuild && (
 						<div className="flex flex-row items-center gap-2 justify-between rounded-md px-4 py-2 border col-span-2 md:col-span-1">
 							<span className="text-sm font-medium">Autodeploy</span>
 							<Switch
@@ -312,7 +314,7 @@ export const ShowGeneralApplication = ({ applicationId }: Props) => {
 						</div>
 					)}
 
-					{canUpdateService && (
+					{canUpdateService && showAdvancedBuild && (
 						<div className="flex flex-row items-center gap-2 justify-between rounded-md px-4 py-2 border col-span-2 md:col-span-1">
 							<span className="text-sm font-medium">Clean Cache</span>
 							<Switch
@@ -339,9 +341,7 @@ export const ShowGeneralApplication = ({ applicationId }: Props) => {
 			</Card>
 			<LiveStatusCard applicationId={applicationId} />
 			<ShowProviderForm applicationId={applicationId} />
-			<AiDeploymentIntelligenceCard applicationId={applicationId} />
-			<DeploymentPreflightCard applicationId={applicationId} />
-			<div className="space-y-3">
+			<div className="space-y-4">
 				<Button
 					type="button"
 					variant="outline"
@@ -349,14 +349,24 @@ export const ShowGeneralApplication = ({ applicationId }: Props) => {
 					onClick={() => setShowAdvancedBuild((v) => !v)}
 					className="w-full sm:w-auto justify-between"
 				>
-					<span>Advanced Build & Runtime Settings</span>
+					<span>
+						{showAdvancedBuild
+							? "Hide Advanced Controls & Diagnostics"
+							: "Advanced Controls, Diagnostics & Build Settings"}
+					</span>
 					{showAdvancedBuild ? (
 						<ChevronUp className="ml-2 size-4" />
 					) : (
 						<ChevronDown className="ml-2 size-4" />
 					)}
 				</Button>
-				{showAdvancedBuild && <ShowBuildChooseForm applicationId={applicationId} />}
+				{showAdvancedBuild && (
+					<div className="flex flex-col gap-4">
+						<AiDeploymentIntelligenceCard applicationId={applicationId} />
+						<DeploymentPreflightCard applicationId={applicationId} />
+						<ShowBuildChooseForm applicationId={applicationId} />
+					</div>
+				)}
 			</div>
 		</>
 	);

@@ -1,5 +1,6 @@
 import { standardSchemaResolver as zodResolver } from "@hookform/resolvers/standard-schema";
-import { Folder, HelpCircle } from "lucide-react";
+import { Folder, HelpCircle, Rocket } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -135,6 +136,19 @@ export const AddApplication = ({ environmentId, projectName }: Props) => {
 						Assign a name and description to your application
 					</DialogDescription>
 				</DialogHeader>
+				<div className="flex items-center justify-between rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs">
+					<span className="text-muted-foreground">
+						Want a simpler 2-step setup with auto-domain?
+					</span>
+					<Link
+						href="/dashboard/deploy"
+						onClick={() => setVisible(false)}
+						className="font-semibold text-primary hover:underline flex items-center gap-1 shrink-0 ml-2"
+					>
+						<Rocket className="size-3.5" />
+						Easy Deploy
+					</Link>
+				</div>
 				{isError && <AlertBlock type="error">{error?.message}</AlertBlock>}
 				<Form {...form}>
 					<form

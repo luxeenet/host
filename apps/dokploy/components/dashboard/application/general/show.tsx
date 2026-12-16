@@ -1,4 +1,6 @@
 import {
+	ArrowLeft,
+	ArrowRight,
 	Ban,
 	CheckCircle2,
 	ChevronDown,
@@ -8,7 +10,8 @@ import {
 	Rocket,
 	Terminal,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { cn } from "@/lib/utils";
 import { useRouter } from "next/router";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 import { toast } from "sonner";
@@ -37,6 +40,8 @@ interface Props {
 export const ShowGeneralApplication = ({ applicationId }: Props) => {
 	const router = useRouter();
 	const [showAdvancedBuild, setShowAdvancedBuild] = useState(false);
+	const [step, setStep] = useState<1 | 2>(1);
+	const [hasInitializedStep, setHasInitializedStep] = useState(false);
 	const { data: permissions } = api.user.getPermissions.useQuery();
 	const canDeploy = permissions?.deployment.create ?? false;
 	const canUpdateService = permissions?.service.create ?? false;
@@ -46,6 +51,24 @@ export const ShowGeneralApplication = ({ applicationId }: Props) => {
 		},
 		{ enabled: !!applicationId },
 	);
+
+	useEffect(() => {
+		if (!hasInitializedStep && data) {
+			const hasSource = Boolean(
+				data.githubId ||
+					data.customGitUrl ||
+					data.gitlabId ||
+					data.bitbucketId ||
+					data.giteaId ||
+					data.dockerImage ||
+					data.dropBuildPath ||
+					data.applicationStatus === "done" ||
+					data.applicationStatus === "running",
+			);
+			setStep(hasSource ? 2 : 1);
+			setHasInitializedStep(true);
+		}
+	}, [data, hasInitializedStep]);
 	const { mutateAsync: update } = api.application.update.useMutation();
 	const { mutateAsync: start, isPending: isStarting } =
 		api.application.start.useMutation();
@@ -60,12 +83,94 @@ export const ShowGeneralApplication = ({ applicationId }: Props) => {
 	const { mutateAsync: redeploy } = api.application.redeploy.useMutation();
 
 	return (
-		<>
-			<Card className="bg-background">
-				<CardHeader>
-					<CardTitle className="text-xl">Deploy Settings</CardTitle>
-				</CardHeader>
-				<CardContent className="grid grid-cols-2 lg:flex lg:flex-row lg:flex-wrap gap-4">
+		<div className="flex flex-col gap-4">
+			{/* Compact 2-Step Switcher — no scrolling needed */}
+			<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/20 px-4 py-3">
+				<div className="flex items-center gap-2 sm:gap-4">
+					<button
+						type="button"
+						onClick={() => setStep(1)}
+						className={cn(
+							"flex items-center gap-2 text-sm font-medium transition-colors",
+							step === 1
+								? "text-primary font-semibold"
+								: "text-muted-foreground hover:text-foreground",
+						)}
+					>
+						<span
+							className={cn(
+								"size-6 rounded-full flex items-center justify-center text-xs font-semibold border",
+								step === 1
+									? "bg-primary text-primary-foreground border-primary"
+									: "bg-emerald-500/15 text-emerald-500 border-emerald-500/30",
+							)}
+						>
+							1
+						</span>
+						<span>Add Your Files</span>
+					</button>
+					<ArrowRight className="size-4 text-muted-foreground shrink-0" />
+					<button
+						type="button"
+						onClick={() => setStep(2)}
+						className={cn(
+							"flex items-center gap-2 text-sm font-medium transition-colors",
+							step === 2
+								? "text-primary font-semibold"
+								: "text-muted-foreground hover:text-foreground",
+						)}
+					>
+						<span
+							className={cn(
+								"size-6 rounded-full flex items-center justify-center text-xs font-semibold border",
+								step === 2
+									? "bg-primary text-primary-foreground border-primary"
+									: "bg-muted text-muted-foreground border-border",
+							)}
+						>
+							2
+						</span>
+						<span>Put It Online</span>
+					</button>
+				</div>
+
+				{step === 1 ? (
+					<Button type="button" size="sm" onClick={() => setStep(2)}>
+						Next: Put Online
+						<ArrowRight className="size-4 ml-1.5" />
+					</Button>
+				) : (
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={() => setStep(1)}
+					>
+						<ArrowLeft className="size-4 mr-1.5" />
+						Change Files
+					</Button>
+				)}
+			</div>
+
+			{step === 1 && (
+				<div className="flex flex-col gap-4">
+					<ShowProviderForm applicationId={applicationId} />
+					<div className="flex justify-end">
+						<Button type="button" onClick={() => setStep(2)}>
+							Next: Put Online
+							<ArrowRight className="size-4 ml-1.5" />
+						</Button>
+					</div>
+				</div>
+			)}
+
+			{step === 2 && (
+				<>
+					<Card className="bg-background">
+						<CardHeader>
+							<CardTitle className="text-xl">Put Your App Online</CardTitle>
+						</CardHeader>
+						<CardContent className="grid grid-cols-2 lg:flex lg:flex-row lg:flex-wrap gap-4">
 					<TooltipProvider delayDuration={0} disableHoverableContent={false}>
 						{canDeploy && (
 							<DialogAction
@@ -337,37 +442,38 @@ export const ShowGeneralApplication = ({ applicationId }: Props) => {
 							/>
 						</div>
 					)}
-				</CardContent>
-			</Card>
-			<LiveStatusCard applicationId={applicationId} />
-			<ShowProviderForm applicationId={applicationId} />
-			<div className="space-y-4">
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					onClick={() => setShowAdvancedBuild((v) => !v)}
-					className="w-full sm:w-auto justify-between"
-				>
-					<span>
-						{showAdvancedBuild
-							? "Hide Advanced Controls & Diagnostics"
-							: "Advanced Controls, Diagnostics & Build Settings"}
-					</span>
-					{showAdvancedBuild ? (
-						<ChevronUp className="ml-2 size-4" />
-					) : (
-						<ChevronDown className="ml-2 size-4" />
+					</CardContent>
+				</Card>
+				<LiveStatusCard applicationId={applicationId} />
+				<div className="space-y-4">
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={() => setShowAdvancedBuild((v) => !v)}
+						className="w-full sm:w-auto justify-between"
+					>
+						<span>
+							{showAdvancedBuild
+								? "Hide Advanced Controls & Diagnostics"
+								: "Advanced Controls, Diagnostics & Build Settings"}
+						</span>
+						{showAdvancedBuild ? (
+							<ChevronUp className="ml-2 size-4" />
+						) : (
+							<ChevronDown className="ml-2 size-4" />
+						)}
+					</Button>
+					{showAdvancedBuild && (
+						<div className="flex flex-col gap-4">
+							<AiDeploymentIntelligenceCard applicationId={applicationId} />
+							<DeploymentPreflightCard applicationId={applicationId} />
+							<ShowBuildChooseForm applicationId={applicationId} />
+						</div>
 					)}
-				</Button>
-				{showAdvancedBuild && (
-					<div className="flex flex-col gap-4">
-						<AiDeploymentIntelligenceCard applicationId={applicationId} />
-						<DeploymentPreflightCard applicationId={applicationId} />
-						<ShowBuildChooseForm applicationId={applicationId} />
-					</div>
-				)}
-			</div>
-		</>
+				</div>
+				</>
+			)}
+		</div>
 	);
 };

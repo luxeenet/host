@@ -175,7 +175,13 @@ export const ShowHome = () => {
 						<h1 className="text-3xl font-semibold tracking-tight">
 							{firstName ? `Welcome back, ${firstName}` : "Welcome back"}
 						</h1>
-						<div className="flex items-center gap-2">
+						<div className="flex items-center gap-2 flex-wrap">
+							<Button asChild className="w-fit">
+								<Link href="/dashboard/deploy">
+									<Rocket className="size-4 mr-2" />
+									Easy Deploy
+								</Link>
+							</Button>
 							<Button asChild variant="outline" className="w-fit">
 								<Link href="/dashboard/usage">
 									<Activity className="size-4 mr-2" />
@@ -196,6 +202,30 @@ export const ShowHome = () => {
 							</Button>
 						</div>
 					</div>
+
+					{totals.applications === 0 && (
+						<div className="rounded-xl border border-primary/25 bg-primary/5 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+							<div className="flex items-start sm:items-center gap-3.5">
+								<div className="size-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+									<Rocket className="size-5" />
+								</div>
+								<div>
+									<h2 className="text-base font-semibold tracking-tight">
+										Put your first website or app online in 2 simple steps
+									</h2>
+									<p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+										Upload a ZIP folder or paste a GitHub link — HatDot handles servers, builds, and your free web address automatically.
+									</p>
+								</div>
+							</div>
+							<Button asChild className="shrink-0">
+								<Link href="/dashboard/deploy">
+									Start Easy Deploy
+									<ArrowRight className="size-4 ml-1.5" />
+								</Link>
+							</Button>
+						</div>
+					)}
 
 					<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
 						<StatCard

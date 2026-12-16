@@ -5,6 +5,7 @@ import {
 	FolderInput,
 	Loader2,
 	MoreHorizontalIcon,
+	Rocket,
 	Search,
 	TrashIcon,
 } from "lucide-react";
@@ -217,7 +218,13 @@ export const ShowProjects = () => {
 								</CardDescription>
 							</CardHeader>
 							{permissions?.project.create && (
-								<div className="">
+								<div className="flex items-center gap-2">
+									<Button asChild variant="outline">
+										<Link href="/dashboard/deploy">
+											<Rocket className="size-4 mr-2" />
+											Easy Deploy
+										</Link>
+									</Button>
 									<HandleProject />
 								</div>
 							)}

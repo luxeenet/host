@@ -132,9 +132,19 @@ export const getBuildAppDirectory = (application: Application) => {
 		buildPath = customGitBuildPath || "";
 	}
 
+	const baseCodeDir = path.join(APPLICATIONS_PATH, appName, "code");
+	if (buildPath && buildPath.trim() !== "" && buildPath.trim() !== "/") {
+		const cleanedSubdir = buildPath.trim().replace(/^\/+/, "");
+		const candidateDir = path.join(baseCodeDir, cleanedSubdir);
+		if (fs.existsSync(baseCodeDir) && !fs.existsSync(candidateDir)) {
+			// Configured subpath (e.g. dropBuildPath from a prior upload or stripped archive root)
+			// does not exist on disk; fall back to auto-resolving from baseCodeDir.
+			buildPath = "";
+		}
+	}
+
 	const isDefaultRoot = !buildPath || buildPath.trim() === "" || buildPath.trim() === "/";
 	if (isDefaultRoot) {
-		const baseCodeDir = path.join(APPLICATIONS_PATH, appName, "code");
 		if (fs.existsSync(baseCodeDir)) {
 			try {
 				let resolveProjectRoot: any;

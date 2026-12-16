@@ -111,17 +111,17 @@ function deterministicFailureDiagnosis(redactedLog: string): FailureDiagnosis {
 		};
 	}
 
-	if (/railpack.*vnull|railpack.*releases\/download\/vnull|Installing railpack.*exit code 22/i.test(redactedLog)) {
+	if (/railpack.*vnull|railpack.*releases\/download\/vnull|Installing railpack.*exit code 22|secret __.*not found|Railpack build failed/i.test(redactedLog)) {
 		return {
 			failureStage: "install",
-			rootCause: "Railpack version was unset (null), causing the installer download URL to fail.",
-			summaryForCustomer: "Railpack builder failed to download because its version was not set. Switching to Nixpacks.",
+			rootCause: "Railpack builder encountered an environment/secret or installation failure.",
+			summaryForCustomer: "Railpack builder failed during setup. Automatically switching to Nixpacks.",
 			recommendedActions: [
 				{
 					actionType: "builder_switch",
 					targetField: "buildType",
 					proposedValue: "nixpacks",
-					reason: "Switch from railpack to nixpacks when railpack installation fails.",
+					reason: "Switch from railpack to nixpacks when railpack fails during setup or build.",
 					safeToAutoApply: true,
 				},
 			],

@@ -86,6 +86,19 @@ export const getRailpackCommand = (application: ApplicationNested) => {
 		application.environment.env,
 	);
 	const exportEnvs = [];
+	const hasViteAllowedHostsInRaw = rawEnvVariables.some((pair) =>
+		pair.startsWith("__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS="),
+	);
+	if (railpackAuthorizedHosts.length > 0 && !hasViteAllowedHostsInRaw) {
+		const hostVal = railpackAuthorizedHosts.join(",");
+		buildArgs.push(
+			"--secret",
+			"id=__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS,env=__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS",
+		);
+		exportEnvs.push(
+			`export __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=${quote([hostVal])}`,
+		);
+	}
 	for (const pair of rawEnvVariables) {
 		const [key, value] = parseEnvironmentKeyValuePair(pair);
 		if (key && value) {

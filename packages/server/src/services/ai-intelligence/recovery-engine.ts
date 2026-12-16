@@ -111,6 +111,40 @@ function deterministicFailureDiagnosis(redactedLog: string): FailureDiagnosis {
 		};
 	}
 
+	if (/railpack.*vnull|railpack.*releases\/download\/vnull|Installing railpack.*exit code 22/i.test(redactedLog)) {
+		return {
+			failureStage: "install",
+			rootCause: "Railpack version was unset (null), causing the installer download URL to fail.",
+			summaryForCustomer: "Railpack builder failed to download because its version was not set. Switching to Nixpacks.",
+			recommendedActions: [
+				{
+					actionType: "builder_switch",
+					targetField: "buildType",
+					proposedValue: "nixpacks",
+					reason: "Switch from railpack to nixpacks when railpack installation fails.",
+					safeToAutoApply: true,
+				},
+			],
+		};
+	}
+
+	if (/COPY\s+\S+\s+\.\s*:\s*not found|failed to calculate checksum of ref.*not found/i.test(redactedLog)) {
+		return {
+			failureStage: "build",
+			rootCause: "Static publish directory did not exist in build context during Docker COPY.",
+			summaryForCustomer: "The configured static publish directory was not found. Falling back to project root.",
+			recommendedActions: [
+				{
+					actionType: "publish_directory_override",
+					targetField: "publishDirectory",
+					proposedValue: ".",
+					reason: "Serve static files from project root when publish directory does not exist.",
+					safeToAutoApply: true,
+				},
+			],
+		};
+	}
+
 	if (/Missing script:\s*["']?start["']?/i.test(redactedLog)) {
 		return {
 			failureStage: "startup",

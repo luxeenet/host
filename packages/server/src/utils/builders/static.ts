@@ -73,6 +73,25 @@ export const generateStaticDockerfile = (publishDirectory = "."): string =>
 		'CMD ["nginx", "-g", "daemon off;"]',
 	].join("\n");
 
+export const generateCompiledStaticDockerfile = (
+	publishDirectory = "dist",
+): string =>
+	[
+		"FROM node:22-alpine AS builder",
+		"WORKDIR /app",
+		"COPY package*.json ./",
+		"RUN npm install --include=dev --include=optional || npm install --legacy-peer-deps --include=dev",
+		"COPY . .",
+		"RUN npm run build",
+		`RUN if [ ! -d "/app/${publishDirectory}" ]; then mkdir -p "/app/${publishDirectory}" && for d in dist build out public .output/public; do if [ -d "/app/$d" ]; then cp -r "/app/$d/." "/app/${publishDirectory}/"; break; fi; done; fi`,
+		"",
+		"FROM nginx:alpine",
+		"WORKDIR /usr/share/nginx/html/",
+		"COPY nginx.conf /etc/nginx/nginx.conf",
+		`COPY --from=builder /app/${publishDirectory} .`,
+		'CMD ["nginx", "-g", "daemon off;"]',
+	].join("\n");
+
 export const getStaticCommand = (application: ApplicationNested) => {
 	const { publishDirectory, isStaticSpa } = application;
 	const buildAppDirectory = getBuildAppDirectory(application);
@@ -89,21 +108,35 @@ export const getStaticCommand = (application: ApplicationNested) => {
 		[".git", ".env", "Dockerfile", ".dockerignore"].join("\n"),
 	);
 
-	// Validate document root and entry point before build
-	const validateScript = `
-echo "Validating static document root..." ;
-if [ ! -d "${buildAppDirectory}/${pubDir}" ] && [ "${pubDir}" != "." ]; then
-  echo "⚠️ Warning: Publish directory '${pubDir}' not found in ${buildAppDirectory}, falling back to project root" ;
-fi
-`;
-
-	command += validateScript;
-
 	command += getCreateFileCommand(
 		buildAppDirectory,
 		"Dockerfile",
 		generateStaticDockerfile(pubDir),
 	);
+
+	// Validate document root and auto-adapt Dockerfile if publish directory is missing
+	const compiledDockerfile = generateCompiledStaticDockerfile(
+		pubDir === "." ? "dist" : pubDir,
+	);
+	const fallbackDockerfile = generateStaticDockerfile(".");
+	const validateScript = `
+echo "Validating static document root..." ;
+if [ ! -d "${buildAppDirectory}/${pubDir}" ] && [ "${pubDir}" != "." ]; then
+  if [ -f "${buildAppDirectory}/package.json" ] && grep -q '"build"' "${buildAppDirectory}/package.json"; then
+    echo "ℹ️ Publish directory '${pubDir}' not pre-built, but package.json has a build script. Switching to multi-stage Node.js static build..." ;
+    cat << 'EOF_DOCKERFILE' > "${buildAppDirectory}/Dockerfile"
+${compiledDockerfile}
+EOF_DOCKERFILE
+  else
+    echo "⚠️ Warning: Publish directory '${pubDir}' not found in ${buildAppDirectory}, falling back to project root" ;
+    cat << 'EOF_DOCKERFILE' > "${buildAppDirectory}/Dockerfile"
+${fallbackDockerfile}
+EOF_DOCKERFILE
+  fi
+fi
+`;
+
+	command += validateScript;
 
 	command += getDockerCommand({
 		...application,

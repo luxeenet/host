@@ -5,7 +5,10 @@ import {
 	applySafeWorkspaceRecoveryAction,
 	diagnoseAndPlanRecovery,
 	discoverRepositoryArchitecture,
+	generateCompiledStaticDockerfile,
 	generateValidatedAiDeploymentPlan,
+	getRailpackCommand,
+	getStaticCommand,
 	inspectZipBufferForDeployment,
 	isRecoveryActionPolicyAllowed,
 	parseListeningPortsFromProcNetTcp,
@@ -373,6 +376,51 @@ describe("HatDot AI-Powered Universal Builder — 24-Fixture Suite", () => {
 			"   2: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12347 1 00000000 100 0 0 10 0",
 		].join("\n");
 		expect(parseListeningPortsFromProcNetTcp(procTcp)).toEqual([4173, 8080]);
+
+		// Railpack with null version must never emit vnull and must guard install behind command -v railpack
+		const railpackCmd = getRailpackCommand({
+			appName: "test-railpack",
+			buildAppDirectory: "/tmp/test-railpack",
+			railpackVersion: null,
+			env: null,
+			environment: { env: null, project: { env: null } },
+			mounts: [],
+		} as never);
+		expect(railpackCmd).not.toContain("vnull");
+		expect(railpackCmd).not.toContain("RAILPACK_VERSION=null");
+		expect(railpackCmd).toContain("RAILPACK_VERSION=0.15.4");
+		expect(railpackCmd).toContain("command -v railpack");
+
+		// Static builder must auto-adapt Dockerfile at runtime when publishDirectory is missing
+		const staticCmd = getStaticCommand({
+			appName: "test-static",
+			buildAppDirectory: "/tmp/test-static",
+			publishDirectory: "dist",
+			isStaticSpa: true,
+			env: null,
+			environment: { env: null, project: { env: null } },
+			mounts: [],
+		} as never);
+		expect(staticCmd).toContain("Switching to multi-stage Node.js static build");
+		expect(staticCmd).toContain("falling back to project root");
+		expect(generateCompiledStaticDockerfile("dist")).toContain("npm run build");
+
+		// Deterministic recovery for railpack vnull and missing static dist
+		const railpackDiag = await diagnoseAndPlanRecovery({
+			rawLogs: "https://github.com/railwayapp/railpack/releases/download/vnull/railpack-vnull-x86_64-unknown-linux-musl.tar.gz",
+			attemptNumber: 0,
+		});
+		expect(railpackDiag.canAutoRetry).toBe(true);
+		expect(railpackDiag.autoApplicableActions[0]?.actionType).toBe("builder_switch");
+		expect(railpackDiag.autoApplicableActions[0]?.proposedValue).toBe("nixpacks");
+
+		const staticDiag = await diagnoseAndPlanRecovery({
+			rawLogs: 'ERROR: failed to build: failed to calculate checksum of ref: "/dist": not found',
+			attemptNumber: 0,
+		});
+		expect(staticDiag.canAutoRetry).toBe(true);
+		expect(staticDiag.autoApplicableActions[0]?.actionType).toBe("publish_directory_override");
+		expect(staticDiag.autoApplicableActions[0]?.proposedValue).toBe(".");
 	});
 });
 

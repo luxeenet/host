@@ -56,6 +56,12 @@ export const getRailpackCommand = (application: ApplicationNested) => {
 	// Use a unique builder name per build so concurrent deployments don't race
 	// on a shared "builder-containerd" instance (create/use/rm collisions).
 	const builderName = `railpack-${appName}-${nanoid(6)}`;
+	const safeRailpackVersion = (
+		application.railpackVersion && application.railpackVersion !== "null"
+			? application.railpackVersion
+			: "0.15.4"
+	).replace(/^v/i, "");
+
 	const buildArgs = [
 		"buildx",
 		"build",
@@ -65,7 +71,7 @@ export const getRailpackCommand = (application: ApplicationNested) => {
 		`secrets-hash=${secretsHash}`,
 		...(cacheKey ? ["--build-arg", `cache-key=${cacheKey}`] : []),
 		"--build-arg",
-		`BUILDKIT_SYNTAX=ghcr.io/railwayapp/railpack-frontend:v${application.railpackVersion}`,
+		`BUILDKIT_SYNTAX=ghcr.io/railwayapp/railpack-frontend:v${safeRailpackVersion}`,
 		"-f",
 		`${buildAppDirectory}/railpack-plan.json`,
 		"--output",
@@ -94,16 +100,18 @@ export const getRailpackCommand = (application: ApplicationNested) => {
 
 # Ensure we have a builder with containerd (isolated per build)
 
-export RAILPACK_VERSION=${application.railpackVersion}
-# use sudo for non-root so the install can write to /usr/local/bin
-if [ "$(id -u 2>/dev/null)" = "0" ]; then
-	SUDO_CMD=""
-elif sudo -n true 2>/dev/null; then
-	SUDO_CMD="sudo"
-else
-	SUDO_CMD=""
+export RAILPACK_VERSION=${safeRailpackVersion}
+if ! command -v railpack >/dev/null 2>&1; then
+	# use sudo for non-root so the install can write to /usr/local/bin
+	if [ "$(id -u 2>/dev/null)" = "0" ]; then
+		SUDO_CMD=""
+	elif sudo -n true 2>/dev/null; then
+		SUDO_CMD="sudo"
+	else
+		SUDO_CMD=""
+	fi
+	$SUDO_CMD bash -c "$(curl -fsSL https://railpack.com/install.sh)"
 fi
-$SUDO_CMD bash -c "$(curl -fsSL https://railpack.com/install.sh)"
 docker buildx create --name ${builderName} --driver docker-container || true
 
 echo "Preparing Railpack build plan..." ;

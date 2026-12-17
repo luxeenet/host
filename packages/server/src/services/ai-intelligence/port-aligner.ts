@@ -7,7 +7,9 @@
  * and automatically aligns the domain's upstream port.
  */
 import type Docker from "dockerode";
+import { findApplicationById } from "../application";
 import { findDomainsByApplicationId, updateDomainById } from "../domain";
+import { manageDomain } from "../../utils/traefik/domain";
 
 /**
  * Parses `/proc/net/tcp` and `/proc/net/tcp6` content and returns unique
@@ -94,14 +96,24 @@ export async function autoAlignApplicationPortOn502(params: {
 	}
 
 	// Prefer common web ports if multiple ports are listening
-	const preferredOrder = [3000, 8080, 8000, 5000, 4173, 5173, 4000, 80];
+	const preferredOrder = [3000, 8080, 8000, 8501, 5000, 4173, 5173, 4000, 80];
 	const bestPort =
 		preferredOrder.find((p) => listeningPorts.includes(p)) ?? listeningPorts[0]!;
 
+	let app: Awaited<ReturnType<typeof findApplicationById>> | null = null;
+	try {
+		app = await findApplicationById(params.applicationId);
+	} catch {}
+
 	for (const domain of appDomains) {
-		await updateDomainById(domain.domainId, {
+		const updated = await updateDomainById(domain.domainId, {
 			port: bestPort,
 		});
+		if (app) {
+			try {
+				await manageDomain(app as any, updated ?? { ...domain, port: bestPort });
+			} catch {}
+		}
 	}
 
 	return {

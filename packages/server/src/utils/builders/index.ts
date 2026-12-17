@@ -135,6 +135,10 @@ export const buildContainerEnvironmentVariables = (
 		envVariables.push(`NIXPACKS_PORT=${targetPort}`);
 		envVariables.push(`UVICORN_PORT=${targetPort}`);
 		envVariables.push(`FLASK_RUN_PORT=${targetPort}`);
+		envVariables.push(`STREAMLIT_SERVER_PORT=${targetPort}`);
+		envVariables.push("STREAMLIT_SERVER_HEADLESS=true");
+		envVariables.push("STREAMLIT_SERVER_ENABLE_CORS=false");
+		envVariables.push("STREAMLIT_SERVER_ENABLE_XSRF_PROTECTION=false");
 		envVariables.push(`ASPNETCORE_URLS=http://0.0.0.0:${targetPort}`);
 		envVariables.push(`ASPNETCORE_HTTP_PORTS=${targetPort}`);
 	}

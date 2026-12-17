@@ -391,7 +391,7 @@ describe("HatDot AI-Powered Universal Builder — 24-Fixture Suite", () => {
 		expect(railpackCmd).toContain("RAILPACK_VERSION=0.15.4");
 		expect(railpackCmd).toContain("command -v railpack");
 
-		// Railpack must pass --secret and export for __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS when domains exist
+		// Railpack must NOT inject __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS as a build-time secret (causes BuildKit secret not found)
 		const railpackWithDomain = getRailpackCommand({
 			appName: "test-railpack-domain",
 			buildAppDirectory: "/tmp/test-railpack-domain",
@@ -401,9 +401,7 @@ describe("HatDot AI-Powered Universal Builder — 24-Fixture Suite", () => {
 			environment: { env: null, project: { env: null } },
 			mounts: [],
 		} as never);
-		expect(railpackWithDomain).toContain("--env __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=");
-		expect(railpackWithDomain).toContain("id=__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS,env=__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS");
-		expect(railpackWithDomain).toContain("export __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=");
+		expect(railpackWithDomain).not.toContain("__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS");
 
 		// Static builder must auto-adapt Dockerfile at runtime when publishDirectory is missing
 		const staticCmd = getStaticCommand({

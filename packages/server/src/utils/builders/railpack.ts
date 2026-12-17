@@ -7,7 +7,6 @@ import {
 	prepareEnvironmentVariablesForShell,
 } from "../docker/utils";
 import { getBuildAppDirectory } from "../filesystem/directory";
-import { getAuthorizedHostsSync } from "./host-validation";
 import type { ApplicationNested } from ".";
 
 const calculateSecretsHash = (envVariables: string[]): string => {
@@ -37,13 +36,6 @@ export const getRailpackCommand = (application: ApplicationNested) => {
 		`${buildAppDirectory}/railpack-info.json`,
 	];
 
-	const railpackAuthorizedHosts = getAuthorizedHostsSync(application);
-	if (
-		railpackAuthorizedHosts.length > 0 &&
-		!envVariables.some((e) => e.startsWith("__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS="))
-	) {
-		prepareArgs.push("--env", `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=${railpackAuthorizedHosts.join(",")}`);
-	}
 	for (const env of envVariables) {
 		prepareArgs.push("--env", env);
 	}
@@ -86,19 +78,6 @@ export const getRailpackCommand = (application: ApplicationNested) => {
 		application.environment.env,
 	);
 	const exportEnvs = [];
-	const hasViteAllowedHostsInRaw = rawEnvVariables.some((pair) =>
-		pair.startsWith("__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS="),
-	);
-	if (railpackAuthorizedHosts.length > 0 && !hasViteAllowedHostsInRaw) {
-		const hostVal = railpackAuthorizedHosts.join(",");
-		buildArgs.push(
-			"--secret",
-			"id=__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS,env=__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS",
-		);
-		exportEnvs.push(
-			`export __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=${quote([hostVal])}`,
-		);
-	}
 	for (const pair of rawEnvVariables) {
 		const [key, value] = parseEnvironmentKeyValuePair(pair);
 		if (key && value) {

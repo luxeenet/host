@@ -109,12 +109,14 @@ export async function generateValidatedAiDeploymentPlan(params: {
 
 	// Deterministic baseline plan (always valid, never depends on AI availability)
 	const baselineComponents = discovery.components.map((c) => {
+		const rawStrategy =
+			c.buildStrategy === "railpack" ? "nixpacks" : c.buildStrategy;
 		const strategy = (
-			["dockerfile", "compose", "railpack", "nixpacks", "static", "paketo_buildpacks", "heroku_buildpacks"].includes(
-				c.buildStrategy,
+			["dockerfile", "compose", "nixpacks", "static", "paketo_buildpacks", "heroku_buildpacks"].includes(
+				rawStrategy,
 			)
-				? c.buildStrategy
-				: "railpack"
+				? rawStrategy
+				: "nixpacks"
 		) as z.infer<typeof AiComponentPlanSchema>["buildStrategy"];
 
 		return {
@@ -169,7 +171,7 @@ export async function generateValidatedAiDeploymentPlan(params: {
 	const aiRes = await runAiTask({
 		taskKey: "deployment_planning",
 		systemPrompt:
-			"You are a DevOps deployment planner. Refine the deployment plan JSON strictly matching the input structure. Do not invent secrets or unsafe commands.",
+			'You are a DevOps deployment planner for HatDot Universal Builder. Refine the deployment plan JSON strictly matching the input structure. Always prefer "nixpacks" (HatDot Universal Builder) for dynamic/compiled apps, "static" for pure static HTML/CSS/JS, "dockerfile" for Dockerfile projects, and "compose" for Docker Compose; never use "railpack". Do not invent secrets or unsafe commands.',
 		userPrompt: JSON.stringify(baselinePlan),
 		jsonMode: true,
 		organizationId: params.organizationId,
@@ -180,6 +182,13 @@ export async function generateValidatedAiDeploymentPlan(params: {
 		try {
 			const parsed = AiDeploymentPlanSchema.safeParse(JSON.parse(aiRes.content));
 			if (parsed.success) {
+				parsed.data.components = parsed.data.components.map((comp) => ({
+					...comp,
+					buildStrategy:
+						comp.buildStrategy === "railpack"
+							? "nixpacks"
+							: comp.buildStrategy,
+				}));
 				const safety = validateDeploymentPlanSafety(parsed.data);
 				if (safety.valid) {
 					return {

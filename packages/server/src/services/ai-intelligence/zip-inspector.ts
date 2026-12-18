@@ -138,10 +138,12 @@ export async function inspectZipBufferForDeployment(params: {
 			plan.components[0] ??
 			null;
 
-		const rawStrategy = primaryPlanComp?.buildStrategy || "railpack";
+		const rawStrategy =
+			primaryPlanComp?.buildStrategy === "railpack"
+				? "nixpacks"
+				: primaryPlanComp?.buildStrategy || "nixpacks";
 		const suggestedBuildType = (
 			[
-				"railpack",
 				"nixpacks",
 				"dockerfile",
 				"static",
@@ -149,7 +151,7 @@ export async function inspectZipBufferForDeployment(params: {
 				"heroku_buildpacks",
 			].includes(rawStrategy)
 				? rawStrategy
-				: "railpack"
+				: "nixpacks"
 		) as ZipInspectionResult["suggestedBuildType"];
 
 		return {

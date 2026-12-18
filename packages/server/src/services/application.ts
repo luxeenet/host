@@ -527,11 +527,13 @@ export const deployApplication = async ({
 	applicationId,
 	titleLog = "Manual deployment",
 	descriptionLog = "",
+	_recoveryAttempt = 0,
 }: {
 	applicationId: string;
 	titleLog: string;
 	descriptionLog: string;
-}) => {
+	_recoveryAttempt?: number;
+}): Promise<boolean> => {
 	const application = await findApplicationById(applicationId);
 	await assertApplicationRuntimeResources(application);
 	const serverId = application.buildServerId || application.serverId;
@@ -1019,6 +1021,7 @@ Remediation:
 		}
 
 		let failureDiagnosisMessage = error instanceof Error ? error.message : "Error building";
+		let recoveryRetried = false;
 		try {
 			let failureLog = "";
 			if (!serverId && fs.existsSync(deployment.logPath)) {
@@ -1027,19 +1030,19 @@ Remediation:
 				failureLog = error instanceof Error ? `${error.message}\n${error.stack || ""}` : String(error);
 			}
 			const diagnosis = analyzeBuildFailure(failureLog, currentPlan);
-			const diagnosticReport = formatFailureDiagnosisReport(diagnosis);
-			await appendDeploymentLog(deployment.logPath, diagnosticReport, serverId);
 			failureDiagnosisMessage = `[${diagnosis.code}] ${diagnosis.errorMessage}`;
 
 			// Non-blocking AI failure diagnosis & bounded recovery recommendation
+			let aiRecovery: Awaited<ReturnType<typeof diagnoseFailedDeployment>> | null = null;
 			try {
-				const aiRecovery = await diagnoseFailedDeployment({
+				aiRecovery = await diagnoseFailedDeployment({
 					organizationId: application.environment.project.organizationId,
 					applicationId: application.applicationId,
 					deploymentId: deployment.deploymentId,
 					rawLogs: failureLog,
 					framework: currentPlan?.framework,
 					buildType: application.buildType,
+					attemptNumber: _recoveryAttempt,
 				});
 				if (aiRecovery.usedAi) {
 					const recText = aiRecovery.diagnosis.recommendedActions
@@ -1054,7 +1057,88 @@ Remediation:
 			} catch {
 				// Never block error reporting if AI diagnosis fails
 			}
+
+			// Bounded 1-attempt automatic self-healing recovery
+			let recoveryAction = aiRecovery?.autoApplicableActions?.[0];
+			if (
+				!recoveryAction &&
+				diagnosis.isSafeToAutoRecover &&
+				diagnosis.recoveryAction === "fallback_builder" &&
+				diagnosis.fallbackBuilder === "nixpacks" &&
+				application.buildType !== "nixpacks"
+			) {
+				recoveryAction = {
+					actionType: "builder_switch",
+					targetField: "buildType",
+					proposedValue: "nixpacks",
+					reason: diagnosis.recommendedCorrection,
+					safeToAutoApply: true,
+				};
+			}
+
+			let recoveryResult: { attempted: boolean; actionTaken?: string; reason?: string; logMessage: string } | undefined;
+			if (_recoveryAttempt < 1 && recoveryAction) {
+				let applied = false;
+				try {
+					if (
+						recoveryAction.actionType === "builder_switch" &&
+						["nixpacks", "railpack", "static", "dockerfile"].includes(recoveryAction.proposedValue) &&
+						application.buildType !== recoveryAction.proposedValue
+					) {
+						await updateApplication(applicationId, {
+							buildType: recoveryAction.proposedValue as any,
+						});
+						applied = true;
+					} else if (recoveryAction.actionType === "publish_directory_override") {
+						await updateApplication(applicationId, {
+							publishDirectory: recoveryAction.proposedValue,
+						});
+						applied = true;
+					} else if (recoveryAction.actionType === "start_command_override") {
+						await updateApplication(applicationId, { command: recoveryAction.proposedValue });
+						applied = true;
+					} else if (
+						!serverId &&
+						(recoveryAction.actionType === "relax_package_version" ||
+							recoveryAction.actionType === "npm_legacy_peer_deps")
+					) {
+						const wsRes = applySafeWorkspaceRecoveryAction(
+							getBuildAppDirectory(application),
+							recoveryAction,
+						);
+						applied = wsRes.applied;
+					}
+				} catch {
+					applied = false;
+				}
+
+				if (applied) {
+					const actionDesc = `${recoveryAction.actionType}: ${recoveryAction.targetField} => ${recoveryAction.proposedValue}`;
+					recoveryResult = { attempted: true, actionTaken: actionDesc, logMessage: actionDesc };
+					const diagnosticReport = formatFailureDiagnosisReport(diagnosis, recoveryResult);
+					await appendDeploymentLog(deployment.logPath, diagnosticReport, serverId);
+					await appendDeploymentLog(
+						deployment.logPath,
+						`\n[HatDot Auto-Recovery] Automatically applied (${actionDesc}) and starting recovery retry...\n`,
+						serverId,
+					);
+					await updateDeploymentStatus(deployment.deploymentId, "error");
+					recoveryRetried = true;
+					return await deployApplication({
+						applicationId,
+						titleLog: "Auto-Recovery Retry",
+						descriptionLog: `Auto-recovered via ${actionDesc}`,
+						_recoveryAttempt: _recoveryAttempt + 1,
+					});
+				}
+			}
+
+			const diagnosticReport = formatFailureDiagnosisReport(diagnosis, recoveryResult);
+			await appendDeploymentLog(deployment.logPath, diagnosticReport, serverId);
 		} catch (diagErr) {
+			if (recoveryRetried) {
+				throw diagErr;
+			}
 			console.error("Failed to append structured failure diagnosis to deployment log:", diagErr);
 		}
 

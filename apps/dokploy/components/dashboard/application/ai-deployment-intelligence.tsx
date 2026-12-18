@@ -122,7 +122,7 @@ export function AiDeploymentIntelligenceCard({
 							</Badge>
 							{latestPlanRun?.usedAi && (
 								<Badge className="bg-primary/15 text-primary border-primary/30">
-									AI Assisted ({latestPlanRun.aiProviderType})
+									HatDot AI Assisted
 								</Badge>
 							)}
 						</div>

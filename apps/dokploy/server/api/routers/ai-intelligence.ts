@@ -164,12 +164,21 @@ export const aiIntelligenceRouter = createTRPCRouter({
 				});
 			}
 
-			return analyzeAndRecordApplicationPlan({
+			const result = await analyzeAndRecordApplicationPlan({
 				organizationId: ctx.session.activeOrganizationId,
 				applicationId: app.applicationId,
 				rootDirectory: buildDir,
 				enableAi: input.enableAi,
 			});
+			if (!(ctx.user as any)?.isPlatformAdmin) {
+				return {
+					...result,
+					discovery: { ...result.discovery, aiProviderType: undefined, aiModelId: undefined },
+					aiProviderType: undefined,
+					aiModelId: undefined,
+				};
+			}
+			return result;
 		}),
 
 	diagnoseApplicationFailure: protectedProcedure
@@ -193,7 +202,7 @@ export const aiIntelligenceRouter = createTRPCRouter({
 			}
 
 			const latestDeployment = app.deployments?.[0];
-			return diagnoseFailedDeployment({
+			const result = await diagnoseFailedDeployment({
 				organizationId: ctx.session.activeOrganizationId,
 				applicationId: app.applicationId,
 				deploymentId: latestDeployment?.deploymentId,
@@ -201,6 +210,14 @@ export const aiIntelligenceRouter = createTRPCRouter({
 				rawLogs: input.rawLogs,
 				buildType: app.buildType,
 			});
+			if (!(ctx.user as any)?.isPlatformAdmin) {
+				return {
+					...result,
+					aiProviderType: undefined,
+					aiModelId: undefined,
+				};
+			}
+			return result;
 		}),
 
 	listApplicationRuns: protectedProcedure
@@ -217,10 +234,18 @@ export const aiIntelligenceRouter = createTRPCRouter({
 					message: "Application not found or access denied.",
 				});
 			}
-			return listApplicationAnalysisRuns(
+			const runs = await listApplicationAnalysisRuns(
 				app.applicationId,
 				ctx.session.activeOrganizationId,
 			);
+			if (!(ctx.user as any)?.isPlatformAdmin) {
+				return runs.map((run) => ({
+					...run,
+					aiProviderType: null,
+					aiModelId: null,
+				}));
+			}
+			return runs;
 		}),
 
 	inspectZipUpload: protectedProcedure

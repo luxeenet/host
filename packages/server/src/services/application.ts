@@ -170,7 +170,7 @@ export const syncApplicationDomainsTraefik = async (applicationId: string) => {
 			if (parsedEnv?.PORT && !Number.isNaN(Number(parsedEnv.PORT))) {
 				explicitPort = Number(parsedEnv.PORT);
 			}
-		} catch {}
+		} catch { }
 	}
 	if (
 		!explicitPort &&
@@ -205,7 +205,7 @@ export const syncApplicationDomainsTraefik = async (applicationId: string) => {
 				} else if (application.buildType === "dockerfile") {
 					detectedPort = 80;
 				}
-			} catch {}
+			} catch { }
 		}
 	}
 
@@ -221,8 +221,8 @@ export const syncApplicationDomainsTraefik = async (applicationId: string) => {
 		}
 		// Also clean up path and forward-auth middlewares for all previously attached domains
 		for (const d of appDomains) {
-			await removePathMiddlewares(application as any, d.uniqueConfigKey).catch(() => {});
-			await removeForwardAuthMiddleware(application as any, d.uniqueConfigKey).catch(() => {});
+			await removePathMiddlewares(application as any, d.uniqueConfigKey).catch(() => { });
+			await removeForwardAuthMiddleware(application as any, d.uniqueConfigKey).catch(() => { });
 		}
 		return;
 	}
@@ -294,8 +294,8 @@ export const syncApplicationDomainsTraefik = async (applicationId: string) => {
 	const activeKeys = new Set(activeDomains.map((d) => d.uniqueConfigKey));
 	for (const d of appDomains) {
 		if (!activeKeys.has(d.uniqueConfigKey)) {
-			await removePathMiddlewares(appNested, d.uniqueConfigKey).catch(() => {});
-			await removeForwardAuthMiddleware(appNested, d.uniqueConfigKey).catch(() => {});
+			await removePathMiddlewares(appNested, d.uniqueConfigKey).catch(() => { });
+			await removeForwardAuthMiddleware(appNested, d.uniqueConfigKey).catch(() => { });
 		}
 	}
 
@@ -326,9 +326,9 @@ export const appendDeploymentLog = async (
 	const encoded = encodeBase64(sanitized);
 	const cmd = `echo "${encoded}" | base64 -d >> "${logPath}";`;
 	if (serverId) {
-		await execAsyncRemote(serverId, cmd).catch(() => {});
+		await execAsyncRemote(serverId, cmd).catch(() => { });
 	} else {
-		await execAsync(cmd).catch(() => {});
+		await execAsync(cmd).catch(() => { });
 	}
 };
 
@@ -585,7 +585,7 @@ export const deployApplication = async ({
 			if (typeof getConfiguredPlatformDomain === "function") {
 				platformDomain = await getConfiguredPlatformDomain();
 			}
-		} catch {}
+		} catch { }
 
 		const plan = resolveDeploymentPlan({
 			application,
@@ -666,7 +666,7 @@ export const deployApplication = async ({
 						const updatedDom = await updateDomainById(dom.domainId, { port: safeHttpPort });
 						if (updatedDom) {
 							dom.port = safeHttpPort;
-							await manageDomain(application as any, updatedDom).catch(() => {});
+							await manageDomain(application as any, updatedDom).catch(() => { });
 						}
 						await appendDeploymentLog(
 							deployment.logPath,
@@ -818,9 +818,9 @@ Actionable Diagnostic:
 			activePlan?.deploymentStrategy === "worker" ||
 			Boolean(
 				application.command &&
-					/\b(celery|worker|sidekiq|queue:work|resque|cron|consumer|bullmq)\b/i.test(
-						application.command,
-					),
+				/\b(celery|worker|sidekiq|queue:work|resque|cron|consumer|bullmq)\b/i.test(
+					application.command,
+				),
 			);
 
 		if (isWorkerWorkload) {
@@ -954,7 +954,7 @@ Testing HTTP upstream reachability through routing layer...
 							containerLogs = `\nRecent Container Runtime Logs (last 25 lines):\n--------------------------------------------------\n${logStr}\n--------------------------------------------------\n`;
 						}
 					}
-				} catch {}
+				} catch { }
 
 				const configuredPort = activePlan?.port?.value || "3000 (default)";
 				const fail502Log = `
@@ -1107,7 +1107,7 @@ Remediation:
 						.join("\n");
 					await appendDeploymentLog(
 						deployment.logPath,
-						`\n[HatDot AI Diagnosis (${aiRecovery.aiProviderType}/${aiRecovery.aiModelId})]\nStage: ${aiRecovery.diagnosis.failureStage}\nRoot Cause: ${aiRecovery.diagnosis.rootCause}\nSummary: ${aiRecovery.diagnosis.summaryForCustomer}\n${recText ? `Recommended Actions:\n${recText}\n` : ""}`,
+						`\n[HatDot AI Diagnosis]\nStage: ${aiRecovery.diagnosis.failureStage}\nRoot Cause: ${aiRecovery.diagnosis.rootCause}\nSummary: ${aiRecovery.diagnosis.summaryForCustomer}\n${recText ? `Recommended Actions:\n${recText}\n` : ""}`,
 						serverId,
 					);
 				}
@@ -1266,7 +1266,7 @@ export const rebuildApplication = async ({
 			if (typeof getConfiguredPlatformDomain === "function") {
 				platformDomain = await getConfiguredPlatformDomain();
 			}
-		} catch {}
+		} catch { }
 
 		const plan = resolveDeploymentPlan({
 			application,
@@ -1347,7 +1347,7 @@ export const rebuildApplication = async ({
 						const updatedDom = await updateDomainById(dom.domainId, { port: safeHttpPort });
 						if (updatedDom) {
 							dom.port = safeHttpPort;
-							await manageDomain(application as any, updatedDom).catch(() => {});
+							await manageDomain(application as any, updatedDom).catch(() => { });
 						}
 						await appendDeploymentLog(
 							deployment.logPath,
@@ -1437,9 +1437,9 @@ Actionable Diagnostic:
 			activePlan?.deploymentStrategy === "worker" ||
 			Boolean(
 				application.command &&
-					/\b(celery|worker|sidekiq|queue:work|resque|cron|consumer|bullmq)\b/i.test(
-						application.command,
-					),
+				/\b(celery|worker|sidekiq|queue:work|resque|cron|consumer|bullmq)\b/i.test(
+					application.command,
+				),
 			);
 
 		if (isWorkerWorkload) {
@@ -1573,7 +1573,7 @@ Testing HTTP upstream reachability through routing layer...
 							containerLogs = `\nRecent Container Runtime Logs (last 25 lines):\n--------------------------------------------------\n${logStr}\n--------------------------------------------------\n`;
 						}
 					}
-				} catch {}
+				} catch { }
 
 				const configuredPort = activePlan?.port?.value || "3000 (default)";
 				const fail502Log = `

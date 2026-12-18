@@ -13,7 +13,8 @@ import { manageDomain } from "../../utils/traefik/domain";
 
 /**
  * Parses `/proc/net/tcp` and `/proc/net/tcp6` content and returns unique
- * TCP listening ports (st === "0A") >= 80.
+ * non-loopback TCP listening ports (st === "0A") in [80, 32767].
+ * Filters out 127.x.x.x (e.g. Docker embedded DNS 127.0.0.11) and ephemeral ports >= 32768.
  */
 export function parseListeningPortsFromProcNetTcp(content: string): number[] {
 	const ports = new Set<number>();
@@ -27,9 +28,20 @@ export function parseListeningPortsFromProcNetTcp(content: string): number[] {
 		if (!localAddr || state !== "0A") continue;
 		const colonIdx = localAddr.lastIndexOf(":");
 		if (colonIdx === -1) continue;
+		const ipHex = localAddr.slice(0, colonIdx).toUpperCase();
+		// Skip IPv4 loopback 127.x.x.x (little-endian hex ends with 7F, e.g. 0B00007F for 127.0.0.11)
+		if (ipHex.length === 8 && ipHex.endsWith("7F")) continue;
+		// Skip IPv6 ::1 and ::ffff:127.x.x.x
+		if (
+			ipHex.length === 32 &&
+			(ipHex === "00000000000000000000000001000000" ||
+				(ipHex.startsWith("0000000000000000FFFF0000") && ipHex.endsWith("7F")))
+		) {
+			continue;
+		}
 		const hexPort = localAddr.slice(colonIdx + 1);
 		const port = Number.parseInt(hexPort, 16);
-		if (Number.isFinite(port) && port >= 80 && port <= 65535) {
+		if (Number.isFinite(port) && port >= 80 && port < 32768) {
 			ports.add(port);
 		}
 	}

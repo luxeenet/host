@@ -368,12 +368,15 @@ describe("HatDot AI-Powered Universal Builder — 24-Fixture Suite", () => {
 		expect(eresolve.canAutoRetry).toBe(true);
 		expect(eresolve.autoApplicableActions[0]?.actionType).toBe("npm_legacy_peer_deps");
 
-		// /proc/net/tcp parsing: 0x104D = 4173, 0x1F90 = 8080, 0x0016 = 22 (filtered < 80)
+		// /proc/net/tcp parsing: 0x104D = 4173, 0x1F90 = 8080, 0x0016 = 22 (filtered < 80),
+		// 0B00007F:B6AB = 127.0.0.11:46763 (Docker DNS loopback + ephemeral, filtered!), 0100007F:1F90 = 127.0.0.1:8080 (loopback, filtered!)
 		const procTcp = [
 			"  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
 			"   0: 00000000:104D 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12345 1 00000000 100 0 0 10 0",
 			"   1: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12346 1 00000000 100 0 0 10 0",
 			"   2: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12347 1 00000000 100 0 0 10 0",
+			"   3: 0B00007F:B6AB 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12348 1 00000000 100 0 0 10 0",
+			"   4: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12349 1 00000000 100 0 0 10 0",
 		].join("\n");
 		expect(parseListeningPortsFromProcNetTcp(procTcp)).toEqual([4173, 8080]);
 

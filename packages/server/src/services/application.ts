@@ -798,8 +798,8 @@ Testing HTTP upstream reachability through routing layer...
 			await appendDeploymentLog(deployment.logPath, stage7Log, serverId);
 
 			let verifyResult = await verifyApplicationLiveUrl(applicationId, {
-				maxRetries: 8,
-				retryDelayMs: 2500,
+				maxRetries: 12,
+				retryDelayMs: 3000,
 			});
 
 			// Automatic Port Mismatch Detection & Self-Healing on 502/504
@@ -1275,8 +1275,8 @@ Testing HTTP upstream reachability through routing layer...
 			await appendDeploymentLog(deployment.logPath, stage7Log, serverId);
 
 			let verifyResult = await verifyApplicationLiveUrl(applicationId, {
-				maxRetries: 8,
-				retryDelayMs: 2500,
+				maxRetries: 12,
+				retryDelayMs: 3000,
 			});
 
 			// Automatic Port Mismatch Detection & Self-Healing on 502/504

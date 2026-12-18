@@ -929,8 +929,9 @@ Testing HTTP upstream reachability through routing layer...
 							"  • Container State: Task is running in Docker Swarm, but not responding on the configured upstream port.\n";
 					}
 
-					// Fetch recent runtime logs from active container
+					// Fetch recent runtime logs from active or recently failed container
 					const containers = await remoteDocker.listContainers({
+						all: true,
 						filters: JSON.stringify({
 							label: [`com.docker.swarm.service.name=${application.appName}`],
 						}),
@@ -1548,8 +1549,9 @@ Testing HTTP upstream reachability through routing layer...
 							"  • Container State: Task is running in Docker Swarm, but not responding on the configured upstream port.\n";
 					}
 
-					// Fetch recent runtime logs from active container
+					// Fetch recent runtime logs from active or recently failed container
 					const containers = await remoteDocker.listContainers({
+						all: true,
 						filters: JSON.stringify({
 							label: [`com.docker.swarm.service.name=${application.appName}`],
 						}),

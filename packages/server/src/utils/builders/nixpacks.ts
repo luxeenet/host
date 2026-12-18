@@ -141,6 +141,13 @@ export const getNixpacksCommand = (application: ApplicationNested) => {
 				preResolvedBuildCmd = detected.buildCommand;
 				preResolvedInstallCmd = detected.installCommand;
 				preResolvedPort = detected.suggestedPort || 8080;
+				const jdkMatch = detected.runtimeVersion?.match(/(\d+)/);
+				if (
+					jdkMatch?.[1] &&
+					!envVariables.some((e) => e.startsWith("NIXPACKS_JDK_VERSION="))
+				) {
+					args.push("--env", `NIXPACKS_JDK_VERSION=${jdkMatch[1]}`);
+				}
 			} else if (detected.language === "PHP") {
 				preResolvedProvider = "php";
 				preResolvedStartCmd = detected.startCommand;

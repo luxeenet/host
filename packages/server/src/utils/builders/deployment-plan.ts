@@ -543,7 +543,7 @@ export const resolveDeploymentPlan = (
 					? `preview script: "${previewScript}"`
 					: `${isAstro ? "Astro default 4321" : "Vite default 4173"}`,
 			});
-		} else if (detectedPort && detectedPort > 0 && (app.buildType !== "nixpacks" || detectedPort !== 80)) {
+		} else if (detectedPort && detectedPort > 0 && ![3306, 5432, 6379, 27017, 9042, 5672, 11211].includes(detectedPort) && (app.buildType !== "nixpacks" || detectedPort !== 80)) {
 			portValue = detectedPort;
 			portSource = "framework_default";
 		} else if (language === "Python") {

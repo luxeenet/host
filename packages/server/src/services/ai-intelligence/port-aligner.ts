@@ -11,10 +11,13 @@ import { findApplicationById } from "../application";
 import { findDomainsByApplicationId, updateDomainById } from "../domain";
 import { manageDomain } from "../../utils/traefik/domain";
 
+const RESERVED_INFRA_PORTS = new Set([3306, 5432, 6379, 27017, 9042, 5672, 11211]);
+
 /**
  * Parses `/proc/net/tcp` and `/proc/net/tcp6` content and returns unique
  * non-loopback TCP listening ports (st === "0A") in [80, 32767].
- * Filters out 127.x.x.x (e.g. Docker embedded DNS 127.0.0.11) and ephemeral ports >= 32768.
+ * Filters out 127.x.x.x (e.g. Docker embedded DNS 127.0.0.11), ephemeral ports >= 32768,
+ * and well-known database/broker ports.
  */
 export function parseListeningPortsFromProcNetTcp(content: string): number[] {
 	const ports = new Set<number>();
@@ -41,7 +44,12 @@ export function parseListeningPortsFromProcNetTcp(content: string): number[] {
 		}
 		const hexPort = localAddr.slice(colonIdx + 1);
 		const port = Number.parseInt(hexPort, 16);
-		if (Number.isFinite(port) && port >= 80 && port < 32768) {
+		if (
+			Number.isFinite(port) &&
+			port >= 80 &&
+			port < 32768 &&
+			!RESERVED_INFRA_PORTS.has(port)
+		) {
 			ports.add(port);
 		}
 	}

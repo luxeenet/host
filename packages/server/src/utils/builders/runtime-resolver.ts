@@ -637,14 +637,26 @@ export const resolveJavaRuntime = (params: {
 		const match =
 			params.pomXmlContent.match(/<java\.version>([^<]+)<\/java\.version>/) ||
 			params.pomXmlContent.match(
+				/<maven\.compiler\.release>([^<]+)<\/maven\.compiler\.release>/,
+			) ||
+			params.pomXmlContent.match(
+				/<maven\.compiler\.target>([^<]+)<\/maven\.compiler\.target>/,
+			) ||
+			params.pomXmlContent.match(
 				/<maven\.compiler\.source>([^<]+)<\/maven\.compiler\.source>/,
 			);
 		if (match?.[1]) rawVersion = match[1];
 	}
 	if (!rawVersion && params.gradleContent) {
-		const match = params.gradleContent.match(
-			/(?:sourceCompatibility|targetCompatibility)\s*=\s*['"]?(\d+)['"]?/,
-		);
+		const match =
+			params.gradleContent.match(/JavaLanguageVersion\.of\(\s*(\d+)\s*\)/) ||
+			params.gradleContent.match(/jvmToolchain\(\s*(\d+)\s*\)/) ||
+			params.gradleContent.match(/JavaVersion\.VERSION_(\d+)/) ||
+			params.gradleContent.match(/JvmTarget\.JVM_(\d+)/) ||
+			params.gradleContent.match(/jvmTarget\s*=\s*['"]?(?:1\.)?(\d+)['"]?/) ||
+			params.gradleContent.match(
+				/(?:sourceCompatibility|targetCompatibility)\s*=\s*['"]?(?:1\.)?(\d+)['"]?/,
+			);
 		if (match?.[1]) rawVersion = match[1];
 	}
 

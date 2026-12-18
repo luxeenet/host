@@ -20,6 +20,7 @@ export const RecoveryActionSchema = z.object({
 		"publish_directory_override",
 		"port_override",
 		"node_version_override",
+		"jdk_version_override",
 		"relax_package_version",
 		"npm_legacy_peer_deps",
 		"manual_action_required",
@@ -139,6 +140,29 @@ function deterministicFailureDiagnosis(redactedLog: string): FailureDiagnosis {
 					targetField: "publishDirectory",
 					proposedValue: ".",
 					reason: "Serve static files from project root when publish directory does not exist.",
+					safeToAutoApply: true,
+				},
+			],
+		};
+	}
+
+	const javaClassVerMatch = redactedLog.match(
+		/UnsupportedClassVersionError:.*class file version (\d+)\.\d+/i,
+	);
+	if (javaClassVerMatch) {
+		const classMajor = Number.parseInt(javaClassVerMatch[1] || "65", 10);
+		// Java class file major 61=Java 17, 65=Java 21, 66=Java 22, 67=Java 23
+		const requiredJdk = Math.max(17, classMajor - 44);
+		return {
+			failureStage: "startup",
+			rootCause: `Application JAR was compiled for Java ${requiredJdk} (class file ${classMajor}.0) but the runtime used an older JRE.`,
+			summaryForCustomer: `Switching Java runtime to JDK ${requiredJdk} and redeploying automatically.`,
+			recommendedActions: [
+				{
+					actionType: "jdk_version_override",
+					targetField: "NIXPACKS_JDK_VERSION",
+					proposedValue: String(requiredJdk),
+					reason: `Align Nixpacks JDK/JRE runtime with compiled bytecode version (Java ${requiredJdk}).`,
 					safeToAutoApply: true,
 				},
 			],

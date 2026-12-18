@@ -13,6 +13,8 @@ import {
 	isRecoveryActionPolicyAllowed,
 	parseListeningPortsFromProcNetTcp,
 	redactSecretsFromText,
+	resolveJavaRuntime,
+	sanitizeHttpPort,
 	validateDeploymentPlanSafety,
 } from "@dokploy/server";
 import AdmZip from "adm-zip";
@@ -436,6 +438,25 @@ describe("HatDot AI-Powered Universal Builder — 24-Fixture Suite", () => {
 		expect(staticDiag.canAutoRetry).toBe(true);
 		expect(staticDiag.autoApplicableActions[0]?.actionType).toBe("publish_directory_override");
 		expect(staticDiag.autoApplicableActions[0]?.proposedValue).toBe(".");
+
+		// Java 21 detection in Gradle Kotlin DSL & UnsupportedClassVersionError auto-recovery
+		const javaRes = resolveJavaRuntime({
+			gradleContent: "kotlin {\n  jvmToolchain(21)\n}\n",
+		});
+		expect(javaRes.resolvedVersion).toBe("21");
+
+		const javaErrDiag = await diagnoseAndPlanRecovery({
+			rawLogs: "Exception in thread \"main\" java.lang.UnsupportedClassVersionError: com/xclone/xclone/XcloneApplicationKt has been compiled by a more recent version of the Java Runtime (class file version 65.0), this version of the Java Runtime only recognizes class file versions up to 61.0",
+			attemptNumber: 0,
+		});
+		expect(javaErrDiag.canAutoRetry).toBe(true);
+		expect(javaErrDiag.autoApplicableActions[0]?.actionType).toBe("jdk_version_override");
+		expect(javaErrDiag.autoApplicableActions[0]?.proposedValue).toBe("21");
+
+		// Reserved DB ports (3306, 5432, 6379) must never be used as HTTP upstream ports
+		expect(sanitizeHttpPort(3306, 8080)).toBe(8080);
+		expect(sanitizeHttpPort(5432, 8080)).toBe(8080);
+		expect(sanitizeHttpPort(8080, 3000)).toBe(8080);
 	});
 });
 

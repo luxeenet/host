@@ -13,6 +13,10 @@ import {
 	diagnoseFailedDeployment,
 } from "./ai-intelligence/orchestrator";
 import { autoAlignApplicationPortOn502 } from "./ai-intelligence/port-aligner";
+import {
+	autoProvisionApplicationDependencies,
+	sanitizeHttpPort,
+} from "./ai-intelligence/auto-provisioner";
 import { applySafeWorkspaceRecoveryAction } from "./ai-intelligence/recovery-engine";
 import {
 	getBuildCommand,
@@ -606,7 +610,7 @@ export const deployApplication = async ({
 			const stage1Log = formatDeploymentPlanLog(plan);
 			await appendDeploymentLog(deployment.logPath, stage1Log, serverId);
 
-			// Non-blocking AI discovery & validated plan recording
+			// Non-blocking AI discovery, dependency auto-provisioning & validated plan recording
 			try {
 				const aiPlanRun = await analyzeAndRecordApplicationPlan({
 					organizationId: application.environment.project.organizationId,
@@ -617,6 +621,59 @@ export const deployApplication = async ({
 				if (aiPlanRun.discovery.usedAi || aiPlanRun.discovery.components.length > 1) {
 					const aiLog = `\n[HatDot AI Intelligence] Project Type: ${aiPlanRun.plan.projectType} | Components: ${aiPlanRun.plan.components.map((c) => `${c.name}(${c.role})`).join(", ")} | Confidence: ${aiPlanRun.plan.confidenceScore}%\n`;
 					await appendDeploymentLog(deployment.logPath, aiLog, serverId);
+				}
+
+				const provisionRes = await autoProvisionApplicationDependencies({
+					application,
+					discovery: aiPlanRun.discovery,
+					updateApplicationEnv: async (id, nextEnv) => {
+						await updateApplication(id, { env: nextEnv });
+					},
+				});
+				if (provisionRes.updatedEnv !== null) {
+					application.env = provisionRes.updatedEnv;
+				}
+				if (
+					provisionRes.provisionedServices.length > 0 ||
+					provisionRes.reusedServices.length > 0 ||
+					provisionRes.injectedEnvKeys.length > 0 ||
+					provisionRes.skippedReasons.length > 0
+				) {
+					const lines = ["\n[HatDot AI Auto-Provisioning]"];
+					if (provisionRes.provisionedServices.length > 0) {
+						lines.push(`  ✓ Created & started services: ${provisionRes.provisionedServices.join(", ")}`);
+					}
+					if (provisionRes.reusedServices.length > 0) {
+						lines.push(`  ✓ Connected existing services: ${provisionRes.reusedServices.join(", ")}`);
+					}
+					if (provisionRes.injectedEnvKeys.length > 0) {
+						lines.push(`  ✓ Auto-configured env vars: ${provisionRes.injectedEnvKeys.join(", ")}`);
+					}
+					if (provisionRes.skippedReasons.length > 0) {
+						lines.push(`  ℹ️ Notes: ${provisionRes.skippedReasons.join("; ")}`);
+					}
+					await appendDeploymentLog(deployment.logPath, `${lines.join("\n")}\n`, serverId);
+				}
+
+				// Guard against domains accidentally pointing to reserved DB ports (e.g. 3306, 5432)
+				const safeHttpPort = sanitizeHttpPort(
+					aiPlanRun.plan.components[0]?.port ?? currentPlan?.port?.value,
+					8080,
+				);
+				for (const dom of application.domains || []) {
+					const domPort = dom.port ?? 3000;
+					if (sanitizeHttpPort(domPort, -1) === -1) {
+						const updatedDom = await updateDomainById(dom.domainId, { port: safeHttpPort });
+						if (updatedDom) {
+							dom.port = safeHttpPort;
+							await manageDomain(application as any, updatedDom).catch(() => {});
+						}
+						await appendDeploymentLog(
+							deployment.logPath,
+							`\n[HatDot Port Guard] Corrected domain ${dom.host} port from reserved DB port ${domPort} to HTTP port ${safeHttpPort}.\n`,
+							serverId,
+						);
+					}
 				}
 			} catch {
 				// Deterministic builder continues uninterrupted if AI is unavailable
@@ -1097,6 +1154,13 @@ Remediation:
 					} else if (recoveryAction.actionType === "start_command_override") {
 						await updateApplication(applicationId, { command: recoveryAction.proposedValue });
 						applied = true;
+					} else if (recoveryAction.actionType === "jdk_version_override") {
+						const existingLines = (application.env || "")
+							.split(/\r?\n/)
+							.filter((l) => l.trim() && !l.trim().startsWith("NIXPACKS_JDK_VERSION="));
+						existingLines.push(`NIXPACKS_JDK_VERSION=${recoveryAction.proposedValue}`);
+						await updateApplication(applicationId, { env: existingLines.join("\n") });
+						applied = true;
 					} else if (
 						!serverId &&
 						(recoveryAction.actionType === "relax_package_version" ||
@@ -1227,7 +1291,7 @@ export const rebuildApplication = async ({
 			const stage1Log = formatDeploymentPlanLog(plan);
 			await appendDeploymentLog(deployment.logPath, stage1Log, serverId);
 
-			// Non-blocking AI discovery & validated plan recording
+			// Non-blocking AI discovery, dependency auto-provisioning & validated plan recording
 			try {
 				const aiPlanRun = await analyzeAndRecordApplicationPlan({
 					organizationId: application.environment.project.organizationId,
@@ -1238,6 +1302,59 @@ export const rebuildApplication = async ({
 				if (aiPlanRun.discovery.usedAi || aiPlanRun.discovery.components.length > 1) {
 					const aiLog = `\n[HatDot AI Intelligence] Project Type: ${aiPlanRun.plan.projectType} | Components: ${aiPlanRun.plan.components.map((c) => `${c.name}(${c.role})`).join(", ")} | Confidence: ${aiPlanRun.plan.confidenceScore}%\n`;
 					await appendDeploymentLog(deployment.logPath, aiLog, serverId);
+				}
+
+				const provisionRes = await autoProvisionApplicationDependencies({
+					application,
+					discovery: aiPlanRun.discovery,
+					updateApplicationEnv: async (id, nextEnv) => {
+						await updateApplication(id, { env: nextEnv });
+					},
+				});
+				if (provisionRes.updatedEnv !== null) {
+					application.env = provisionRes.updatedEnv;
+				}
+				if (
+					provisionRes.provisionedServices.length > 0 ||
+					provisionRes.reusedServices.length > 0 ||
+					provisionRes.injectedEnvKeys.length > 0 ||
+					provisionRes.skippedReasons.length > 0
+				) {
+					const lines = ["\n[HatDot AI Auto-Provisioning]"];
+					if (provisionRes.provisionedServices.length > 0) {
+						lines.push(`  ✓ Created & started services: ${provisionRes.provisionedServices.join(", ")}`);
+					}
+					if (provisionRes.reusedServices.length > 0) {
+						lines.push(`  ✓ Connected existing services: ${provisionRes.reusedServices.join(", ")}`);
+					}
+					if (provisionRes.injectedEnvKeys.length > 0) {
+						lines.push(`  ✓ Auto-configured env vars: ${provisionRes.injectedEnvKeys.join(", ")}`);
+					}
+					if (provisionRes.skippedReasons.length > 0) {
+						lines.push(`  ℹ️ Notes: ${provisionRes.skippedReasons.join("; ")}`);
+					}
+					await appendDeploymentLog(deployment.logPath, `${lines.join("\n")}\n`, serverId);
+				}
+
+				// Guard against domains accidentally pointing to reserved DB ports (e.g. 3306, 5432)
+				const safeHttpPort = sanitizeHttpPort(
+					aiPlanRun.plan.components[0]?.port ?? currentPlan?.port?.value,
+					8080,
+				);
+				for (const dom of application.domains || []) {
+					const domPort = dom.port ?? 3000;
+					if (sanitizeHttpPort(domPort, -1) === -1) {
+						const updatedDom = await updateDomainById(dom.domainId, { port: safeHttpPort });
+						if (updatedDom) {
+							dom.port = safeHttpPort;
+							await manageDomain(application as any, updatedDom).catch(() => {});
+						}
+						await appendDeploymentLog(
+							deployment.logPath,
+							`\n[HatDot Port Guard] Corrected domain ${dom.host} port from reserved DB port ${domPort} to HTTP port ${safeHttpPort}.\n`,
+							serverId,
+						);
+					}
 				}
 			} catch {
 				// Deterministic builder continues uninterrupted if AI is unavailable

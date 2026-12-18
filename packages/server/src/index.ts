@@ -121,6 +121,8 @@ export * from "./services/ai-intelligence/recovery-engine";
 export * from "./services/ai-intelligence/orchestrator";
 export * from "./services/ai-intelligence/zip-inspector";
 export * from "./services/ai-intelligence/port-aligner";
+export * from "./services/ai-intelligence/auto-provisioner";
+export { resolveJavaRuntime } from "./utils/builders/runtime-resolver";
 export * from "./setup/config-paths";
 export * from "./setup/forward-auth-setup";
 export * from "./setup/monitoring-setup";

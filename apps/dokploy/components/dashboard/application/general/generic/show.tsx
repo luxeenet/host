@@ -39,9 +39,10 @@ type TabState =
 
 interface Props {
 	applicationId: string;
+	onDeployed?: () => void;
 }
 
-export const ShowProviderForm = ({ applicationId }: Props) => {
+export const ShowProviderForm = ({ applicationId, onDeployed }: Props) => {
 	const { data: githubProviders, isPending: isLoadingGithub } =
 		api.github.githubProviders.useQuery();
 	const { data: gitlabProviders, isPending: isLoadingGitlab } =
@@ -84,7 +85,20 @@ export const ShowProviderForm = ({ applicationId }: Props) => {
 	const { mutateAsync: disconnectGitProvider } =
 		api.application.disconnectGitProvider.useMutation();
 
-	const [tab, setSab] = useState<TabState>(application?.sourceType || "github");
+	const hasConfiguredSource = Boolean(
+		application?.githubId ||
+			application?.gitlabId ||
+			application?.bitbucketId ||
+			application?.giteaId ||
+			application?.customGitUrl ||
+			application?.dockerImage ||
+			application?.dropBuildPath,
+	);
+	const [tab, setSab] = useState<TabState>(
+		hasConfiguredSource && application?.sourceType
+			? application.sourceType
+			: "drop",
+	);
 
 	const isLoading =
 		isLoadingGithub || isLoadingGitlab || isLoadingBitbucket || isLoadingGitea;
@@ -167,9 +181,9 @@ export const ShowProviderForm = ({ applicationId }: Props) => {
 			<CardHeader>
 				<CardTitle className="flex items-start justify-between">
 					<div className="flex flex-col gap-2">
-						<span className="flex flex-col space-y-0.5">Provider</span>
+						<span className="flex flex-col space-y-0.5">Add Your Website or App Files</span>
 						<p className="flex items-center text-sm font-normal text-muted-foreground">
-							Select the source of your code
+							Upload a ZIP folder or connect a repository
 						</p>
 					</div>
 					<div className="hidden space-y-1 text-sm font-normal md:block">
@@ -414,7 +428,7 @@ export const ShowProviderForm = ({ applicationId }: Props) => {
 								</AlertBlock>
 							</div>
 						) : (
-							<SaveDragNDrop applicationId={applicationId} />
+							<SaveDragNDrop applicationId={applicationId} onDeployed={onDeployed} />
 						)}
 					</TabsContent>
 				</Tabs>

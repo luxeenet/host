@@ -32,6 +32,7 @@ import {
 	type LucideIcon,
 	Package,
 	Palette,
+	Rocket,
 	Server,
 	ShieldCheck,
 	Smartphone,
@@ -177,6 +178,12 @@ export const MENU: Menu = {
 			title: "Home",
 			url: "/dashboard/home",
 			icon: House,
+		},
+		{
+			isSingle: true,
+			title: "Easy Deploy",
+			url: "/dashboard/deploy",
+			icon: Rocket,
 		},
 		{
 			isSingle: true,

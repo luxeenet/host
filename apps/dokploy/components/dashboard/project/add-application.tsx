@@ -1,6 +1,7 @@
 import { standardSchemaResolver as zodResolver } from "@hookform/resolvers/standard-schema";
 import { Folder, HelpCircle, Rocket } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/router";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -70,12 +71,14 @@ interface Props {
 }
 
 export const AddApplication = ({ environmentId, projectName }: Props) => {
+	const router = useRouter();
 	const utils = api.useUtils();
 	const { data: isCloud } = api.settings.isCloud.useQuery();
 	const { data: webServerSettings } =
 		api.settings.getWebServerSettings.useQuery();
 	const showLocalOption = !isCloud && !webServerSettings?.remoteServersOnly;
 	const [visible, setVisible] = useState(false);
+	const [showAdvancedFields, setShowAdvancedFields] = useState(false);
 	const slug = slugify(projectName);
 	const { data: servers } = api.server.withSSHKey.useQuery();
 
@@ -105,13 +108,18 @@ export const AddApplication = ({ environmentId, projectName }: Props) => {
 			serverId: data.serverId === "dokploy" ? undefined : data.serverId,
 			environmentId,
 		})
-			.then(async () => {
-				toast.success("Service Created");
+			.then(async (created) => {
+				toast.success("Application created! Next, add your files.");
 				form.reset();
 				setVisible(false);
 				await utils.environment.one.invalidate({
 					environmentId,
 				});
+				if (created?.applicationId && router.query.projectId) {
+					void router.push(
+						`/dashboard/project/${router.query.projectId}/environment/${environmentId}/services/application/${created.applicationId}`,
+					);
+				}
 			})
 			.catch(() => {
 				toast.error("Error creating the service");
@@ -256,51 +264,64 @@ export const AddApplication = ({ environmentId, projectName }: Props) => {
 								)}
 							/>
 						)}
-						<FormField
-							control={form.control}
-							name="appName"
-							render={({ field }) => (
-								<FormItem>
-									<FormLabel className="flex items-center gap-2">
-										App Name
-										<TooltipProvider delayDuration={0}>
-											<Tooltip>
-												<TooltipTrigger asChild>
-													<HelpCircle className="size-4 text-muted-foreground" />
-												</TooltipTrigger>
-												<TooltipContent side="right">
-													<p>
-														This will be the name of the Docker Swarm service
-													</p>
-												</TooltipContent>
-											</Tooltip>
-										</TooltipProvider>
-									</FormLabel>
-									<FormControl>
-										<Input placeholder="my-app" {...field} />
-									</FormControl>
-									<FormMessage />
-								</FormItem>
-							)}
-						/>
-						<FormField
-							control={form.control}
-							name="description"
-							render={({ field }) => (
-								<FormItem>
-									<FormLabel>Description</FormLabel>
-									<FormControl>
-										<Textarea
-											placeholder="Description of your service..."
-											className="resize-none"
-											{...field}
-										/>
-									</FormControl>
+						<div>
+							<button
+								type="button"
+								onClick={() => setShowAdvancedFields((v) => !v)}
+								className="text-xs text-muted-foreground hover:text-foreground underline-offset-2 hover:underline"
+							>
+								{showAdvancedFields ? "Hide advanced options" : "Advanced options (ID & description)"}
+							</button>
+						</div>
+						{showAdvancedFields && (
+							<>
+								<FormField
+									control={form.control}
+									name="appName"
+									render={({ field }) => (
+										<FormItem>
+											<FormLabel className="flex items-center gap-2">
+												App Name
+												<TooltipProvider delayDuration={0}>
+													<Tooltip>
+														<TooltipTrigger asChild>
+															<HelpCircle className="size-4 text-muted-foreground" />
+														</TooltipTrigger>
+														<TooltipContent side="right">
+															<p>
+																This will be the name of the Docker Swarm service
+															</p>
+														</TooltipContent>
+													</Tooltip>
+												</TooltipProvider>
+											</FormLabel>
+											<FormControl>
+												<Input placeholder="my-app" {...field} />
+											</FormControl>
+											<FormMessage />
+										</FormItem>
+									)}
+								/>
+								<FormField
+									control={form.control}
+									name="description"
+									render={({ field }) => (
+										<FormItem>
+											<FormLabel>Description</FormLabel>
+											<FormControl>
+												<Textarea
+													placeholder="Description of your service..."
+													className="resize-none"
+													{...field}
+												/>
+											</FormControl>
 
-									<FormMessage />
-								</FormItem>
-							)}
-						/>
+											<FormMessage />
+										</FormItem>
+									)}
+								/>
+							</>
+						)}
 					</form>
 
 					<DialogFooter>

@@ -30,11 +30,12 @@ import { type UploadFile, uploadFileSchema } from "@/utils/schema";
 
 interface Props {
 	applicationId: string;
+	onDeployed?: () => void;
 }
 
 type ZipInspection = RouterOutputs["aiIntelligence"]["inspectZipUpload"];
 
-export const SaveDragNDrop = ({ applicationId }: Props) => {
+export const SaveDragNDrop = ({ applicationId, onDeployed }: Props) => {
 	const { data, refetch } = api.application.one.useQuery({ applicationId });
 	const [inspection, setInspection] = useState<ZipInspection | null>(null);
 	const [showAdvanced, setShowAdvanced] = useState(false);
@@ -134,6 +135,7 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 			await dropDeploy(formData);
 			toast.success("ZIP uploaded & deployment started!");
 			await refetch();
+			onDeployed?.();
 		} catch (err) {
 			toast.error(
 				err instanceof Error ? err.message : "Error saving the deployment",
@@ -209,71 +211,19 @@ export const SaveDragNDrop = ({ applicationId }: Props) => {
 				)}
 
 				{inspection && (
-					<div className="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-3">
-						<div className="flex flex-wrap items-center justify-between gap-2">
-							<div className="flex items-center gap-2">
-								<Sparkles className="size-4 text-primary" />
-								<span className="font-semibold text-sm">
-									Auto-Detected Application
-								</span>
-							</div>
-							<Badge variant="secondary">
-								{inspection.discovery.overallConfidence}% Confident
-							</Badge>
+					<div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-3 flex items-center justify-between gap-3">
+						<div className="flex items-center gap-2.5">
+							<CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
+							<span className="text-sm font-medium">
+								Ready to deploy
+								{inspection.primaryComponent?.framework
+									? ` — Detected: ${inspection.primaryComponent.framework}`
+									: ""}
+							</span>
 						</div>
-
-						{inspection.primaryComponent && (
-							<div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-								<div className="rounded-lg border bg-background p-2.5">
-									<div className="text-muted-foreground">Framework</div>
-									<div className="font-semibold mt-0.5 flex items-center gap-1">
-										<Cpu className="size-3 text-primary" />
-										{inspection.primaryComponent.framework}
-									</div>
-								</div>
-								<div className="rounded-lg border bg-background p-2.5">
-									<div className="text-muted-foreground">Type</div>
-									<div className="font-semibold mt-0.5 capitalize">
-										{inspection.primaryComponent.role}
-									</div>
-								</div>
-								<div className="rounded-lg border bg-background p-2.5">
-									<div className="text-muted-foreground">Build Strategy</div>
-									<div className="font-semibold mt-0.5">
-										{inspection.suggestedBuildType}
-									</div>
-								</div>
-								<div className="rounded-lg border bg-background p-2.5">
-									<div className="text-muted-foreground">Port / Routing</div>
-									<div className="font-semibold mt-0.5">
-										{inspection.primaryComponent.requiresPublicPort
-											? `Port ${inspection.suggestedPort ?? 3000}`
-											: "Worker / Internal"}
-									</div>
-								</div>
-							</div>
-						)}
-
-						{inspection.discovery.aiSummary && (
-							<p className="text-xs text-muted-foreground">
-								{inspection.discovery.aiSummary}
-							</p>
-						)}
-
-						{inspection.discovery.detectedEnvVars.filter((e) => e.required)
-							.length > 0 && (
-							<div className="text-xs text-amber-600 dark:text-amber-400 flex items-start gap-1.5">
-								<CheckCircle2 className="size-3.5 mt-0.5 shrink-0" />
-								<span>
-									Detected env variables:{" "}
-									{inspection.discovery.detectedEnvVars
-										.filter((e) => e.required)
-										.map((e) => e.name)
-										.join(", ")}
-									. Make sure to set these in the Environment tab.
-								</span>
-							</div>
-						)}
+						<Badge variant="secondary" className="text-[11px]">
+							Auto-Configured
+						</Badge>
 					</div>
 				)}
 

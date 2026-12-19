@@ -154,7 +154,10 @@ export const ShowGeneralApplication = ({ applicationId }: Props) => {
 
 			{step === 1 && (
 				<div className="flex flex-col gap-4">
-					<ShowProviderForm applicationId={applicationId} />
+					<ShowProviderForm
+						applicationId={applicationId}
+						onDeployed={() => setStep(2)}
+					/>
 					<div className="flex justify-end">
 						<Button type="button" onClick={() => setStep(2)}>
 							Next: Put Online

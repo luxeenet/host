@@ -133,6 +133,9 @@ export const getBuildAppDirectory = (application: Application) => {
 	}
 
 	const baseCodeDir = path.join(APPLICATIONS_PATH, appName, "code");
+	if (buildType === "dockerfile" && dockerfile === "Dockerfile.fullstack") {
+		return path.join(baseCodeDir, "Dockerfile.fullstack");
+	}
 	if (buildPath && buildPath.trim() !== "" && buildPath.trim() !== "/") {
 		const cleanedSubdir = buildPath.trim().replace(/^\/+/, "");
 		const candidateDir = path.join(baseCodeDir, cleanedSubdir);

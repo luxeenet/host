@@ -3,9 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import {
 	applySafeWorkspaceRecoveryAction,
+	detectFullstackPair,
 	diagnoseAndPlanRecovery,
 	discoverRepositoryArchitecture,
 	generateCompiledStaticDockerfile,
+	generateFullstackDockerfile,
+	generateFullstackNginxConfig,
 	generateValidatedAiDeploymentPlan,
 	getRailpackCommand,
 	getStaticCommand,
@@ -419,8 +422,34 @@ describe("HatDot AI-Powered Universal Builder — 24-Fixture Suite", () => {
 			mounts: [],
 		} as never);
 		expect(staticCmd).toContain("Switching to multi-stage Node.js static build");
-		expect(staticCmd).toContain("falling back to project root");
+		expect(staticCmd).toContain("FOUND_STATIC_DIR");
 		expect(generateCompiledStaticDockerfile("dist")).toContain("npm run build");
+
+		// Full-stack (frontend + backend) unified container detection and Nginx reverse proxy generation
+		const fullstackDir = track({
+			"frontend/package.json": JSON.stringify({
+				name: "web",
+				scripts: { build: "vite build" },
+				dependencies: { react: "^18.2.0" },
+			}),
+			"backend/package.json": JSON.stringify({
+				name: "api",
+				scripts: { start: "node index.js" },
+				dependencies: { express: "^4.19.0" },
+			}),
+			"backend/index.js": "const express = require('express');",
+		});
+		const pair = detectFullstackPair(fullstackDir);
+		expect(pair).not.toBeNull();
+		expect(pair?.frontendDir).toBe("frontend");
+		expect(pair?.backendDir).toBe("backend");
+		expect(pair?.backendType).toBe("node");
+		const fsDockerfile = generateFullstackDockerfile(pair!);
+		expect(fsDockerfile).toContain("EXPOSE 80");
+		expect(fsDockerfile).toContain("nginx.fullstack.conf");
+		const fsNginx = generateFullstackNginxConfig();
+		expect(fsNginx).toContain("proxy_pass http://backend_upstream;");
+		expect(fsNginx).toContain("try_files $uri $uri/ /index.html;");
 
 		// Deterministic recovery for railpack vnull and missing static dist
 		const railpackDiag = await diagnoseAndPlanRecovery({

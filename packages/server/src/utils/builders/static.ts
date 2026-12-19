@@ -57,7 +57,7 @@ http {
       ${
 				isSpa
 					? "try_files $uri $uri/ /index.html;"
-					: "try_files $uri $uri/ =404;"
+					: "try_files $uri $uri/ /index.html =404;"
 			}
     }
   }
@@ -128,10 +128,15 @@ if [ ! -d "${buildAppDirectory}/${pubDir}" ] && [ "${pubDir}" != "." ]; then
 ${compiledDockerfile}
 EOF_DOCKERFILE
   else
-    echo "⚠️ Warning: Publish directory '${pubDir}' not found in ${buildAppDirectory}, falling back to project root" ;
-    cat << 'EOF_DOCKERFILE' > "${buildAppDirectory}/Dockerfile"
-${fallbackDockerfile}
-EOF_DOCKERFILE
+    FOUND_STATIC_DIR="."
+    for d in dist build out public frontend client web site; do
+      if [ -f "${buildAppDirectory}/$d/index.html" ]; then
+        FOUND_STATIC_DIR="$d"
+        break
+      fi
+    done
+    echo "⚠️ Warning: Publish directory '${pubDir}' not found in ${buildAppDirectory}, using '$FOUND_STATIC_DIR'" ;
+    sed "s|COPY ${pubDir} \\.|COPY $FOUND_STATIC_DIR .|" "${buildAppDirectory}/Dockerfile" > "${buildAppDirectory}/Dockerfile.tmp" && mv "${buildAppDirectory}/Dockerfile.tmp" "${buildAppDirectory}/Dockerfile"
   fi
 fi
 `;

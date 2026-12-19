@@ -17,6 +17,11 @@ import {
 import { getRemoteDocker } from "../servers/remote-docker";
 import { withResolvedVaultRefs } from "../vault";
 import { getDockerCommand } from "./docker-file";
+import {
+	detectFullstackPair,
+	getApplicationBaseCodeDir,
+	getFullstackCommand,
+} from "./fullstack";
 import { getHerokuCommand } from "./heroku";
 import { getNixpacksCommand } from "./nixpacks";
 import { getPaketoCommand } from "./paketo";
@@ -54,25 +59,34 @@ export const getBuildCommand = async (rawApplication: ApplicationNested) => {
 
 	if (application.sourceType !== "docker") {
 		const { buildType } = application;
-		switch (buildType) {
-			case "nixpacks":
-				command = getNixpacksCommand(application);
-				break;
-			case "heroku_buildpacks":
-				command = getHerokuCommand(application);
-				break;
-			case "paketo_buildpacks":
-				command = getPaketoCommand(application);
-				break;
-			case "static":
-				command = getStaticCommand(application);
-				break;
-			case "dockerfile":
-				command = getDockerCommand(application);
-				break;
-			case "railpack":
-				command = getRailpackCommand(application);
-				break;
+		const fullstackPair =
+			buildType !== "dockerfile" && !(application.buildServerId || application.serverId)
+				? detectFullstackPair(getApplicationBaseCodeDir(application))
+				: null;
+
+		if (fullstackPair) {
+			command = getFullstackCommand(application, fullstackPair);
+		} else {
+			switch (buildType) {
+				case "nixpacks":
+					command = getNixpacksCommand(application);
+					break;
+				case "heroku_buildpacks":
+					command = getHerokuCommand(application);
+					break;
+				case "paketo_buildpacks":
+					command = getPaketoCommand(application);
+					break;
+				case "static":
+					command = getStaticCommand(application);
+					break;
+				case "dockerfile":
+					command = getDockerCommand(application);
+					break;
+				case "railpack":
+					command = getRailpackCommand(application);
+					break;
+			}
 		}
 	}
 

@@ -22,6 +22,7 @@ import {
 	type ApplicationWithDomains,
 } from "./host-validation";
 import { loadHatDotConfig } from "./hatdot-config";
+import { detectFullstackPair } from "./fullstack";
 
 export type DeploymentStrategy =
 	| "static-artifact"
@@ -525,6 +526,9 @@ export const resolveDeploymentPlan = (
 				reason: "Configured via PORT environment variable",
 				evidence: `PORT=${envPort}`,
 			});
+		} else if (app.buildType !== "dockerfile" && !(app as any).serverId && app.appName && detectFullstackPair(path.join(paths(false).APPLICATIONS_PATH, app.appName, "code"))) {
+			portValue = 80;
+			portSource = "framework_default";
 		} else if (strategy === "static-artifact") {
 			portValue = 80;
 			portSource = "framework_default";

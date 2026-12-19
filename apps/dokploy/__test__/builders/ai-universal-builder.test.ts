@@ -451,6 +451,25 @@ describe("HatDot AI-Powered Universal Builder — 24-Fixture Suite", () => {
 		expect(fsNginx).toContain("proxy_pass http://backend_upstream;");
 		expect(fsNginx).toContain("try_files $uri $uri/ /index.html;");
 
+		// Full-stack Java (Spring Boot) + PHP (Laravel) + Rust detection
+		const javaFullstackDir = track({
+			"web/index.html": "<html><body>Hello</body></html>",
+			"api/pom.xml": "<project><properties><java.version>21</java.version></properties></project>",
+		});
+		const javaPair = detectFullstackPair(javaFullstackDir);
+		expect(javaPair?.backendType).toBe("java");
+		expect(javaPair?.javaVersion).toBe("21");
+		expect(generateFullstackDockerfile(javaPair!)).toContain("eclipse-temurin:21-jre");
+
+		const phpFullstackDir = track({
+			"frontend/index.html": "<html></html>",
+			"backend/composer.json": JSON.stringify({ require: { "laravel/framework": "^11.0" } }),
+			"backend/artisan": "#!/usr/bin/env php",
+		});
+		const phpPair = detectFullstackPair(phpFullstackDir);
+		expect(phpPair?.backendType).toBe("php");
+		expect(phpPair?.backendStartCmd).toContain("artisan serve");
+
 		// Deterministic recovery for railpack vnull and missing static dist
 		const railpackDiag = await diagnoseAndPlanRecovery({
 			rawLogs: "https://github.com/railwayapp/railpack/releases/download/vnull/railpack-vnull-x86_64-unknown-linux-musl.tar.gz",

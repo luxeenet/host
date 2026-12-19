@@ -879,19 +879,29 @@ Testing HTTP upstream reachability through routing layer...
 						}),
 					});
 					if (runningContainers[0]?.Id) {
-						const portAlign = await autoAlignApplicationPortOn502({
-							applicationId,
-							remoteDocker,
-							containerId: runningContainers[0].Id,
-						});
-						if (portAlign.aligned && portAlign.detectedPort) {
-							await appendDeploymentLog(
-								deployment.logPath,
-								`\n[HatDot Auto-Port Alignment] Container is listening on port ${portAlign.detectedPort} (was ${portAlign.previousPort}). Updated Traefik upstream routing automatically and re-verifying...\n`,
-								serverId,
-							);
+						let alignedResult: Awaited<ReturnType<typeof autoAlignApplicationPortOn502>> | null = null;
+						for (let attempt = 0; attempt < 3; attempt++) {
+							const portAlign = await autoAlignApplicationPortOn502({
+								applicationId,
+								remoteDocker,
+								containerId: runningContainers[0].Id,
+							});
+							if (portAlign.aligned && portAlign.detectedPort) {
+								alignedResult = portAlign;
+								break;
+							}
+							if (attempt < 2) {
+								await new Promise((r) => setTimeout(r, 4000));
+							}
+						}
+						if (alignedResult?.aligned && alignedResult.detectedPort) {
+							const note = alignedResult.bridgedLoopback
+								? `\n[HatDot Auto-Port Alignment] Bridged loopback 127.0.0.1:${alignedResult.detectedPort} to 0.0.0.0:${alignedResult.detectedPort} and synced Traefik routing. Re-verifying...\n`
+								: `\n[HatDot Auto-Port Alignment] Container is listening on port ${alignedResult.detectedPort} (was ${alignedResult.previousPort}). Updated Traefik upstream routing automatically and re-verifying...\n`;
+							await appendDeploymentLog(deployment.logPath, note, serverId);
+							await new Promise((r) => setTimeout(r, 1500));
 							verifyResult = await verifyApplicationLiveUrl(applicationId, {
-								maxRetries: 4,
+								maxRetries: 6,
 								retryDelayMs: 2000,
 							});
 						}
@@ -1499,19 +1509,29 @@ Testing HTTP upstream reachability through routing layer...
 						}),
 					});
 					if (runningContainers[0]?.Id) {
-						const portAlign = await autoAlignApplicationPortOn502({
-							applicationId,
-							remoteDocker,
-							containerId: runningContainers[0].Id,
-						});
-						if (portAlign.aligned && portAlign.detectedPort) {
-							await appendDeploymentLog(
-								deployment.logPath,
-								`\n[HatDot Auto-Port Alignment] Container is listening on port ${portAlign.detectedPort} (was ${portAlign.previousPort}). Updated Traefik upstream routing automatically and re-verifying...\n`,
-								serverId,
-							);
+						let alignedResult: Awaited<ReturnType<typeof autoAlignApplicationPortOn502>> | null = null;
+						for (let attempt = 0; attempt < 3; attempt++) {
+							const portAlign = await autoAlignApplicationPortOn502({
+								applicationId,
+								remoteDocker,
+								containerId: runningContainers[0].Id,
+							});
+							if (portAlign.aligned && portAlign.detectedPort) {
+								alignedResult = portAlign;
+								break;
+							}
+							if (attempt < 2) {
+								await new Promise((r) => setTimeout(r, 4000));
+							}
+						}
+						if (alignedResult?.aligned && alignedResult.detectedPort) {
+							const note = alignedResult.bridgedLoopback
+								? `\n[HatDot Auto-Port Alignment] Bridged loopback 127.0.0.1:${alignedResult.detectedPort} to 0.0.0.0:${alignedResult.detectedPort} and synced Traefik routing. Re-verifying...\n`
+								: `\n[HatDot Auto-Port Alignment] Container is listening on port ${alignedResult.detectedPort} (was ${alignedResult.previousPort}). Updated Traefik upstream routing automatically and re-verifying...\n`;
+							await appendDeploymentLog(deployment.logPath, note, serverId);
+							await new Promise((r) => setTimeout(r, 1500));
 							verifyResult = await verifyApplicationLiveUrl(applicationId, {
-								maxRetries: 4,
+								maxRetries: 6,
 								retryDelayMs: 2000,
 							});
 						}

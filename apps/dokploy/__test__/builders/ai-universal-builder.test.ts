@@ -15,6 +15,7 @@ import {
 	inspectZipBufferForDeployment,
 	isRecoveryActionPolicyAllowed,
 	parseListeningPortsFromProcNetTcp,
+	parseLoopbackOnlyPortsFromProcNetTcp,
 	redactSecretsFromText,
 	resolveJavaRuntime,
 	sanitizeHttpPort,
@@ -384,6 +385,14 @@ describe("HatDot AI-Powered Universal Builder — 24-Fixture Suite", () => {
 			"   4: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12349 1 00000000 100 0 0 10 0",
 		].join("\n");
 		expect(parseListeningPortsFromProcNetTcp(procTcp)).toEqual([4173, 8080]);
+		// 127.0.0.1:5173 (0100007F:1435) only on loopback should be detected by parseLoopbackOnlyPortsFromProcNetTcp (ignoring Docker DNS 127.0.0.11:46763)
+		const loopbackOnlyTcp = [
+			"  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
+			"   0: 0B00007F:B6AB 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12348 1 00000000 100 0 0 10 0",
+			"   1: 0100007F:1435 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12349 1 00000000 100 0 0 10 0",
+		].join("\n");
+		expect(parseListeningPortsFromProcNetTcp(loopbackOnlyTcp)).toEqual([]);
+		expect(parseLoopbackOnlyPortsFromProcNetTcp(loopbackOnlyTcp)).toEqual([5173]);
 
 		// Railpack with null version must never emit vnull and must guard install behind command -v railpack
 		const railpackCmd = getRailpackCommand({

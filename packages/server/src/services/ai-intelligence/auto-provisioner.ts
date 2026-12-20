@@ -16,7 +16,7 @@ import { createPostgres, deployPostgres } from "../postgres";
 import { createRedis, deployRedis } from "../redis";
 import type { ProjectDiscoveryReport } from "./project-discovery";
 
-const RESERVED_DB_PORTS = new Set([3306, 5432, 6379, 27017, 9042, 5672, 11211]);
+const RESERVED_DB_PORTS = new Set([3306, 5432, 6379, 27017, 27018, 27019, 9042, 5672, 11211]);
 const AUTO_SECRET_ENV_REGEX = /^(JWT_SECRET|SECRET_KEY|SESSION_SECRET|NEXTAUTH_SECRET|AUTH_SECRET|APP_KEY)$/i;
 
 function parseEnvMap(envText?: string | null): Map<string, string> {
@@ -216,6 +216,8 @@ export async function autoProvisionApplicationDependencies(params: {
 					const url = `mongodb://${existing.databaseUser || "mongo"}:${existing.databasePassword}@${existing.appName}:27017`;
 					setIfMissing("MONGODB_URI", url);
 					setIfMissing("MONGO_URL", url);
+					setIfMissing("MONGO_URI", url);
+					setIfMissing("DB_URI", url);
 					setIfMissing("SPRING_DATA_MONGODB_URI", url);
 					continue;
 				}
@@ -236,6 +238,8 @@ export async function autoProvisionApplicationDependencies(params: {
 				const url = `mongodb://${created.databaseUser}:${created.databasePassword}@${created.appName}:27017`;
 				setIfMissing("MONGODB_URI", url);
 				setIfMissing("MONGO_URL", url);
+				setIfMissing("MONGO_URI", url);
+				setIfMissing("DB_URI", url);
 				setIfMissing("SPRING_DATA_MONGODB_URI", url);
 			} else if (svcType === "redis") {
 				const existing = (envRecord as any)?.redis?.[0];

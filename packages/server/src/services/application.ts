@@ -965,6 +965,26 @@ Testing HTTP upstream reachability through routing layer...
 							containerLogs = `\nRecent Container Runtime Logs (last 25 lines):\n--------------------------------------------------\n${logStr}\n--------------------------------------------------\n`;
 						}
 					}
+					if (!containerLogs) {
+						try {
+							const svc = remoteDocker.getService(application.appName);
+							const svcRaw = await (svc as any).logs({
+								stdout: true,
+								stderr: true,
+								tail: 30,
+							});
+							const svcStr = (
+								Buffer.isBuffer(svcRaw)
+									? svcRaw.toString("utf8")
+									: String(svcRaw || "")
+							)
+								.replace(/[\u0000-\u0008\u000B-\u001F]/g, "")
+								.trim();
+							if (svcStr) {
+								containerLogs = `\nRecent Service Runtime Logs (last 30 lines):\n--------------------------------------------------\n${svcStr}\n--------------------------------------------------\n`;
+							}
+						} catch {}
+					}
 				} catch { }
 
 				const configuredPort = activePlan?.port?.value || "3000 (default)";
@@ -1594,6 +1614,26 @@ Testing HTTP upstream reachability through routing layer...
 						if (logStr) {
 							containerLogs = `\nRecent Container Runtime Logs (last 25 lines):\n--------------------------------------------------\n${logStr}\n--------------------------------------------------\n`;
 						}
+					}
+					if (!containerLogs) {
+						try {
+							const svc = remoteDocker.getService(application.appName);
+							const svcRaw = await (svc as any).logs({
+								stdout: true,
+								stderr: true,
+								tail: 30,
+							});
+							const svcStr = (
+								Buffer.isBuffer(svcRaw)
+									? svcRaw.toString("utf8")
+									: String(svcRaw || "")
+							)
+								.replace(/[\u0000-\u0008\u000B-\u001F]/g, "")
+								.trim();
+							if (svcStr) {
+								containerLogs = `\nRecent Service Runtime Logs (last 30 lines):\n--------------------------------------------------\n${svcStr}\n--------------------------------------------------\n`;
+							}
+						} catch {}
 					}
 				} catch { }
 

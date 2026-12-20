@@ -477,8 +477,9 @@ export const resolveDeploymentPlan = (
 	let portSource: PlanPort["source"] = "platform_default";
 
 	// Customer explicit port
+	const RESERVED_DB_PORTS = new Set([3306, 5432, 6379, 27017, 27018, 27019, 9042, 5672, 11211]);
 	const customerPort = app.ports?.[0]?.targetPort;
-	if (customerPort && customerPort > 0) {
+	if (customerPort && customerPort > 0 && !RESERVED_DB_PORTS.has(customerPort)) {
 		portValue = customerPort;
 		portSource = "customer_override";
 		decisions.push({
@@ -575,6 +576,10 @@ export const resolveDeploymentPlan = (
 			portValue = 3000;
 			portSource = "platform_default";
 		}
+	}
+	if (RESERVED_DB_PORTS.has(portValue)) {
+		portValue = 3000;
+		portSource = "platform_default";
 	}
 
 	// 7. Effective Startup Command Resolution (NO silent command mutations!)

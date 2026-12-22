@@ -66,16 +66,16 @@ export function LandingDomainSearchSection() {
 	};
 
 	return (
-		<section id="domains" className="py-14 sm:py-20 border-t border-border/60 bg-background">
-			<div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-				<div className="text-center max-w-3xl mx-auto mb-8 space-y-2.5">
+		<section id="domains" className="py-10 sm:py-12 border-t border-border/60 bg-muted/15">
+			<div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+				<div className="text-center max-w-3xl mx-auto mb-6 space-y-2">
 					<span className="text-xs font-bold uppercase tracking-widest text-primary">
 						Domain Registration
 					</span>
-					<h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-foreground">
+					<h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-foreground">
 						Find Your Perfect Domain Name
 					</h2>
-					<p className="text-muted-foreground text-base sm:text-lg leading-relaxed">
+					<p className="text-muted-foreground text-sm sm:text-base leading-relaxed">
 						Check instant availability across <span className="font-semibold text-foreground">.co.tz</span>,{" "}
 						<span className="font-semibold text-foreground">.tz</span>,{" "}
 						<span className="font-semibold text-foreground">.com</span>,{" "}

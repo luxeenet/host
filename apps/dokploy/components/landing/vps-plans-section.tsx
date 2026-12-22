@@ -48,16 +48,16 @@ export function LandingVpsPlansSection() {
 	};
 
 	return (
-		<section id="vps" className="py-20 sm:py-28 border-t border-border/60">
-			<div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-				<div className="text-center max-w-3xl mx-auto mb-12 space-y-4">
+		<section id="vps" className="py-12 sm:py-16 border-t border-border/60">
+			<div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+				<div className="text-center max-w-3xl mx-auto mb-8 space-y-3">
 					<span className="text-xs font-bold uppercase tracking-widest text-primary">
 						Dedicated Virtual Private Servers
 					</span>
-					<h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-foreground">
+					<h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-foreground">
 						High-Performance VPS Hosting
 					</h2>
-					<p className="text-muted-foreground text-base sm:text-lg leading-relaxed">
+					<p className="text-muted-foreground text-sm sm:text-base leading-relaxed">
 						Full root access, dedicated vCPU & NVMe SSD storage, public IPv4/IPv6, and instant mobile money checkout.
 					</p>
 

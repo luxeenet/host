@@ -207,30 +207,30 @@ export default function LandingPage() {
 				</header>
 
 				{/* ─── 1. HERO SECTION ───────────────────────────────────────── */}
-				<section className="relative py-16 sm:py-24 overflow-hidden">
-					<div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 text-center space-y-6">
+				<section className="relative py-10 sm:py-14 overflow-hidden bg-gradient-to-b from-primary/[0.04] via-background to-background">
+					<div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8 text-center space-y-5">
 						<Badge variant="outline" className="px-3.5 py-1 text-xs font-semibold border-primary/30 bg-primary/5 text-primary">
 							<Sparkles className="size-3.5 mr-1.5" />
 							VPS Servers • Domain Names • Web Hosting
 						</Badge>
 
-						<h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight text-foreground max-w-4xl mx-auto leading-[1.1]">
+						<h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-foreground max-w-3xl mx-auto leading-[1.12]">
 							Powerful VPS, Domains &amp; Web Hosting Built for Growth
 						</h1>
 
-						<p className="mx-auto max-w-2xl text-base sm:text-lg text-muted-foreground leading-relaxed">
+						<p className="mx-auto max-w-2xl text-sm sm:text-base text-muted-foreground leading-relaxed">
 							Find and register your domain name, launch dedicated Virtual Private Servers with full root access,
 							and scale your online presence with transparent pricing and instant Mobile Money or Card checkout.
 						</p>
 
-						<div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-							<Button size="lg" asChild className="h-12 px-7 font-semibold shadow-md">
+						<div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+							<Button size="lg" asChild className="h-11 px-6 font-semibold shadow-md">
 								<a href="#domains">
 									<Globe className="size-4 mr-2" />
 									Search Domains
 								</a>
 							</Button>
-							<Button size="lg" variant="outline" asChild className="h-12 px-7 font-semibold">
+							<Button size="lg" variant="outline" asChild className="h-11 px-6 font-semibold">
 								<a href="#vps">
 									<Server className="size-4 mr-2" />
 									Explore VPS Plans
@@ -238,7 +238,7 @@ export default function LandingPage() {
 							</Button>
 						</div>
 
-						<div className="pt-4 flex flex-wrap items-center justify-center gap-6 text-xs text-muted-foreground">
+						<div className="pt-2 flex flex-wrap items-center justify-center gap-5 text-xs text-muted-foreground">
 							<span className="flex items-center gap-1.5">
 								<CheckCircle className="size-4 text-emerald-500" /> Full Root VPS Access
 							</span>
@@ -259,16 +259,16 @@ export default function LandingPage() {
 				<LandingVpsPlansSection />
 
 				{/* ─── 3. WEB HOSTING PACKAGES ───────────────────────────────── */}
-				<section id="pricing" className="py-20 sm:py-28 border-t border-border/60">
+				<section id="pricing" className="py-12 sm:py-16 border-t border-border/60">
 					<div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-						<div className="text-center max-w-3xl mx-auto mb-14 space-y-3">
+						<div className="text-center max-w-3xl mx-auto mb-8 space-y-2">
 							<span className="text-xs font-bold uppercase tracking-widest text-primary">
 								Web Hosting Packages
 							</span>
-							<h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-foreground">
+							<h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-foreground">
 								Simple, Transparent Hosting Plans
 							</h2>
-							<p className="text-muted-foreground text-base sm:text-lg leading-relaxed">
+							<p className="text-muted-foreground text-sm sm:text-base leading-relaxed">
 								Pick the web hosting package that fits your website or business, with clear pricing and zero hidden fees.
 							</p>
 						</div>
@@ -371,16 +371,16 @@ export default function LandingPage() {
 				</section>
 
 				{/* ─── 4. WHY HATDOT FEATURES ────────────────────────────────── */}
-				<section id="features" className="py-20 sm:py-24 border-t border-border/60 bg-muted/20">
+				<section id="features" className="py-12 sm:py-16 border-t border-border/60 bg-muted/20">
 					<div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-						<div className="text-center max-w-3xl mx-auto mb-14 space-y-3">
+						<div className="text-center max-w-3xl mx-auto mb-8 space-y-2">
 							<span className="text-xs font-bold uppercase tracking-widest text-primary">
 								Why {brand.APP_NAME}
 							</span>
-							<h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-foreground">
+							<h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-foreground">
 								Everything You Need to Get Online
 							</h2>
-							<p className="text-muted-foreground text-base sm:text-lg leading-relaxed">
+							<p className="text-muted-foreground text-sm sm:text-base leading-relaxed">
 								Built for businesses, creators, and teams looking for dependable VPS infrastructure, domains, and web hosting.
 							</p>
 						</div>
@@ -439,16 +439,16 @@ export default function LandingPage() {
 				</section>
 
 				{/* ─── 5. FREQUENTLY ASKED QUESTIONS ─────────────────────────── */}
-				<section id="faq" className="py-20 sm:py-24 border-t border-border/60">
+				<section id="faq" className="py-12 sm:py-16 border-t border-border/60">
 					<div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-						<div className="text-center mb-14 space-y-3">
+						<div className="text-center mb-8 space-y-2">
 							<span className="text-xs font-bold uppercase tracking-widest text-primary">
 								Got Questions?
 							</span>
-							<h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-foreground">
+							<h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-foreground">
 								Frequently Asked Questions
 							</h2>
-							<p className="text-muted-foreground text-base sm:text-lg leading-relaxed">
+							<p className="text-muted-foreground text-sm sm:text-base leading-relaxed">
 								Answers to common questions about our VPS servers, domain registration, and web hosting plans.
 							</p>
 						</div>
@@ -503,24 +503,24 @@ export default function LandingPage() {
 				</section>
 
 				{/* ─── 6. FINAL CTA BANNER ─────────────────────────────────────── */}
-				<section className="py-20 sm:py-24 border-t border-border/60 relative overflow-hidden bg-gradient-to-b from-card to-background">
-					<div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8 text-center space-y-6">
-						<div className="inline-flex size-14 rounded-2xl bg-primary/10 text-primary items-center justify-center mx-auto shadow-inner">
-							<Lock className="size-7" />
+				<section className="py-12 sm:py-16 border-t border-border/60 relative overflow-hidden bg-gradient-to-b from-card to-background">
+					<div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8 text-center space-y-4">
+						<div className="inline-flex size-12 rounded-2xl bg-primary/10 text-primary items-center justify-center mx-auto shadow-inner">
+							<Lock className="size-6" />
 						</div>
-						<h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-foreground">
+						<h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-foreground">
 							Ready to Launch Your Domain or VPS?
 						</h2>
-						<p className="mx-auto max-w-2xl text-base sm:text-lg text-muted-foreground leading-relaxed">
+						<p className="mx-auto max-w-2xl text-sm sm:text-base text-muted-foreground leading-relaxed">
 							Create your {brand.APP_NAME} account in seconds and manage your domains, VPS servers, and web hosting from one unified dashboard.
 						</p>
-						<div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-4">
-							<Button size="lg" asChild className="h-12 px-8 text-base font-semibold shadow-xl">
+						<div className="pt-1 flex flex-col sm:flex-row items-center justify-center gap-3">
+							<Button size="lg" asChild className="h-11 px-7 text-sm sm:text-base font-semibold shadow-xl">
 								<Link href="/signup">
 									Create Free Account <ArrowRight className="size-4 ml-1.5" />
 								</Link>
 							</Button>
-							<Button size="lg" variant="outline" asChild className="h-12 px-8 text-base font-medium">
+							<Button size="lg" variant="outline" asChild className="h-11 px-7 text-sm sm:text-base font-medium">
 								<Link href="/login">Sign in to Console</Link>
 							</Button>
 						</div>
@@ -528,8 +528,8 @@ export default function LandingPage() {
 				</section>
 
 				{/* ─── 7. FOOTER ──────────────────────────────────────────────── */}
-				<footer className="border-t border-border bg-card/40 py-14 px-4 sm:px-6 lg:px-8 text-xs text-muted-foreground">
-					<div className="mx-auto max-w-7xl grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-8 mb-12">
+				<footer className="border-t border-border bg-card/40 py-10 px-4 sm:px-6 lg:px-8 text-xs text-muted-foreground">
+					<div className="mx-auto max-w-7xl grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-6 mb-8">
 						<div className="col-span-2 space-y-3">
 							<Link href="/" className="flex items-center gap-2">
 								<Logo className="size-6" />

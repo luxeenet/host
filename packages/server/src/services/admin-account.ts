@@ -302,3 +302,105 @@ export async function deleteCustomerCompose(composeId: string): Promise<boolean>
 	return true;
 }
 
+const PROTECTED_PLATFORM_PREFIXES = ["dokploy", "hatdot", "traefik"];
+
+function isProtectedPlatformService(appName?: string | null): boolean {
+	if (!appName) return true;
+	const lower = appName.toLowerCase();
+	return PROTECTED_PLATFORM_PREFIXES.some((p) => lower === p || lower.startsWith(`${p}-`));
+}
+
+/**
+ * Platform Admin: Purge all legacy instant-hosted customer applications, compose stacks,
+ * and customer-hosted databases (Docker services, Traefik configs, directories, and DB rows),
+ * while preserving users, organizations, VPS instances/orders, domains, plans, and billing.
+ */
+export async function purgeAllLegacyHostingServices(): Promise<{
+	purgedApplications: number;
+	purgedCompose: number;
+	purgedDatabases: number;
+	purgedProjects: number;
+}> {
+	let purgedApplications = 0;
+	let purgedCompose = 0;
+	let purgedDatabases = 0;
+	let purgedProjects = 0;
+
+	const apps = await db.query.applications.findMany();
+	for (const app of apps) {
+		if (isProtectedPlatformService(app.appName)) continue;
+		try {
+			await removeService(app.appName, app.serverId);
+		} catch {}
+		try {
+			await removeTraefikConfig(app.appName, app.serverId);
+		} catch {}
+		try {
+			await removeDirectoryCode(app.appName, app.serverId);
+		} catch {}
+		try {
+			await removeMonitoringDirectory(app.appName, app.serverId);
+		} catch {}
+		await db.delete(schema.applications).where(eq(schema.applications.applicationId, app.applicationId));
+		purgedApplications++;
+	}
+
+	const composes = await db.query.compose.findMany();
+	for (const comp of composes) {
+		if (isProtectedPlatformService(comp.appName)) continue;
+		try {
+			await removeCompose(comp as any, true);
+		} catch {}
+		try {
+			await removeComposeDirectory(comp.appName, comp.serverId);
+		} catch {}
+		try {
+			await removeTraefikConfig(comp.appName, comp.serverId);
+		} catch {}
+		await db.delete(schema.compose).where(eq(schema.compose.composeId, comp.composeId));
+		purgedCompose++;
+	}
+
+	const dbConfigs = [
+		{ table: schema.postgres, idCol: schema.postgres.postgresId, idField: "postgresId" },
+		{ table: schema.mysql, idCol: schema.mysql.mysqlId, idField: "mysqlId" },
+		{ table: schema.mariadb, idCol: schema.mariadb.mariadbId, idField: "mariadbId" },
+		{ table: schema.mongo, idCol: schema.mongo.mongoId, idField: "mongoId" },
+		{ table: schema.redis, idCol: schema.redis.redisId, idField: "redisId" },
+		{ table: schema.libsql, idCol: schema.libsql.libsqlId, idField: "libsqlId" },
+	] as const;
+
+	for (const cfg of dbConfigs) {
+		const rows = await db.select().from(cfg.table);
+		for (const row of rows as any[]) {
+			if (isProtectedPlatformService(row.appName)) continue;
+			try {
+				await removeService(row.appName, row.serverId);
+			} catch {}
+			try {
+				await removeTraefikConfig(row.appName, row.serverId);
+			} catch {}
+			try {
+				await removeDirectoryCode(row.appName, row.serverId);
+			} catch {}
+			await db.delete(cfg.table).where(eq(cfg.idCol, row[cfg.idField]));
+			purgedDatabases++;
+		}
+	}
+
+	const allProjects = await db.query.projects.findMany();
+	for (const proj of allProjects) {
+		try {
+			await deleteProject(proj.projectId);
+			purgedProjects++;
+		} catch {}
+	}
+
+	return {
+		purgedApplications,
+		purgedCompose,
+		purgedDatabases,
+		purgedProjects,
+	};
+}
+

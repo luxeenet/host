@@ -713,4 +713,10 @@ export const adminRouter = createTRPCRouter({
 			await deleteTemplateById(input.templateId);
 			return { success: true };
 		}),
+
+	/** Platform Admin: Purge all legacy instant-hosted customer applications & databases */
+	purgeAllLegacyHostingServices: platformAdminProcedure.mutation(async () => {
+		const { purgeAllLegacyHostingServices } = await import("@dokploy/server");
+		return await purgeAllLegacyHostingServices();
+	}),
 });

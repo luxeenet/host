@@ -29,10 +29,10 @@ config({ path: ".env" });
 const PORT = Number.parseInt(process.env.PORT || "3000", 10);
 const HOST = process.env.HOST || "0.0.0.0";
 const dev = process.env.NODE_ENV !== "production";
+const enableLegacyHostingEngine = process.env.HATDOT_ENABLE_INSTANT_APPS === "true";
 
-// Initialize critical directories and Traefik config BEFORE Next.js starts
-// This prevents race conditions with the install script
-if (process.env.NODE_ENV === "production" && !IS_CLOUD) {
+// Initialize legacy Docker/Traefik directories only when instant app hosting is explicitly enabled
+if (enableLegacyHostingEngine && process.env.NODE_ENV === "production" && !IS_CLOUD) {
 	setupDirectories();
 	createDefaultTraefikConfig();
 	createDefaultServerTraefikConfig();
@@ -43,24 +43,25 @@ const app = next({ dev, turbopack: process.env.TURBOPACK === "1" });
 const handle = app.getRequestHandler();
 void app.prepare().then(async () => {
 	try {
-		console.log("Running DokployVersion: ", packageInfo.version);
+		console.log("Running HatDot Platform Version: ", packageInfo.version);
 		const server = http.createServer((req, res) => {
 			handle(req, res);
 		});
 
-		// WEBSOCKET
-		setupDrawerLogsWebSocketServer(server);
-		setupDeploymentLogsWebSocketServer(server);
-		setupDockerContainerLogsWebSocketServer(server);
-		setupDockerContainerTerminalWebSocketServer(server);
-		setupTerminalWebSocketServer(server);
-		if (!IS_CLOUD) {
-			setupDockerStatsMonitoringSocketServer(server);
+		if (enableLegacyHostingEngine) {
+			setupDrawerLogsWebSocketServer(server);
+			setupDeploymentLogsWebSocketServer(server);
+			setupDockerContainerLogsWebSocketServer(server);
+			setupDockerContainerTerminalWebSocketServer(server);
+			setupTerminalWebSocketServer(server);
+			if (!IS_CLOUD) {
+				setupDockerStatsMonitoringSocketServer(server);
+			}
 		}
 
 		server.listen(PORT, HOST);
 		console.log(`Server Started on: http://${HOST}:${PORT}`);
-		if (process.env.NODE_ENV === "production" && !IS_CLOUD) {
+		if (enableLegacyHostingEngine && process.env.NODE_ENV === "production" && !IS_CLOUD) {
 			createDefaultMiddlewares();
 			await initializeNetwork();
 			await initCronJobs();
@@ -69,7 +70,9 @@ void app.prepare().then(async () => {
 			await initVolumeBackupsCronJobs();
 			await sendDokployRestartNotifications();
 		}
-		await initEnterpriseBackupCronJobs();
+		if (enableLegacyHostingEngine) {
+			await initEnterpriseBackupCronJobs();
+		}
 
 		// ─── Platform: seed plans + billing cron ──────────────────
 		try {
@@ -83,19 +86,20 @@ void app.prepare().then(async () => {
 		runBillingCycle().catch(console.error);
 		setInterval(() => runBillingCycle().catch(console.error), 60 * 60 * 1000);
 
-		// Start Cloudflare for SaaS hostname status reconciliation
-		try {
-			const { ensureCloudflareDomainSchema, startCloudflareSaasSyncJob } = await import("@dokploy/server");
-			await ensureCloudflareDomainSchema();
-			startCloudflareSaasSyncJob(2);
-		} catch (e) {
-			console.error("[platform] Cloudflare SaaS sync job start failed:", e);
-		}
+		if (enableLegacyHostingEngine) {
+			try {
+				const { ensureCloudflareDomainSchema, startCloudflareSaasSyncJob } = await import("@dokploy/server");
+				await ensureCloudflareDomainSchema();
+				startCloudflareSaasSyncJob(2);
+			} catch (e) {
+				console.error("[platform] Cloudflare SaaS sync job start failed:", e);
+			}
 
-		if (!IS_CLOUD) {
-			console.log("Starting Deployment Worker");
-			const { startDeploymentWorker } = await import("./queues/queueSetup");
-			await startDeploymentWorker();
+			if (!IS_CLOUD) {
+				console.log("Starting Deployment Worker");
+				const { startDeploymentWorker } = await import("./queues/queueSetup");
+				await startDeploymentWorker();
+			}
 		}
 	} catch (e) {
 		console.error("Main Server Error", e);

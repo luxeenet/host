@@ -66,9 +66,9 @@ export function LandingDomainSearchSection() {
 	};
 
 	return (
-		<section id="domains" className="py-20 sm:py-28 border-t border-border/60">
+		<section id="domains" className="py-14 sm:py-20 border-t border-border/60 bg-background">
 			<div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-				<div className="text-center max-w-3xl mx-auto mb-12 space-y-3">
+				<div className="text-center max-w-3xl mx-auto mb-8 space-y-2.5">
 					<span className="text-xs font-bold uppercase tracking-widest text-primary">
 						Domain Registration
 					</span>

@@ -507,6 +507,9 @@ export default function LandingPage() {
 					</div>
 				</section>
 
+				{/* ─── 1B. DOMAIN SEARCH & AVAILABILITY ──────────────────────── */}
+				<LandingDomainSearchSection />
+
 				{/* ─── 2. BENTO FEATURES GRID ─────────────────────────────────── */}
 				<section id="features" className="py-20 sm:py-28 border-t border-border/60 bg-muted/20">
 					<div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -1487,9 +1490,6 @@ export default function LandingPage() {
 						</div>
 					</div>
 				</section>
-
-				{/* ─── 6B. DOMAIN SEARCH & AVAILABILITY ──────────────────────── */}
-				<LandingDomainSearchSection />
 
 				{/* ─── 6C. VPS HOSTING PLANS ─────────────────────────────────── */}
 				<LandingVpsPlansSection />

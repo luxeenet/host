@@ -106,6 +106,13 @@ export const applicationRouter = createTRPCRouter({
 	create: protectedProcedure
 		.input(apiCreateApplication)
 		.mutation(async ({ input, ctx }) => {
+			if (process.env.HATDOT_ENABLE_INSTANT_APPS !== "true") {
+				throw new TRPCError({
+					code: "FORBIDDEN",
+					message:
+						"Instant application hosting is disabled. Please use VPS Hosting, Domains, or Web Hosting packages.",
+				});
+			}
 			try {
 				const environment = await findEnvironmentById(input.environmentId);
 				const project = await findProjectById(environment.projectId);
@@ -969,6 +976,13 @@ CMD ["nginx", "-g", "daemon off;"]`;
 	redeploy: protectedProcedure
 		.input(apiRedeployApplication)
 		.mutation(async ({ input, ctx }) => {
+			if (process.env.HATDOT_ENABLE_INSTANT_APPS !== "true") {
+				throw new TRPCError({
+					code: "FORBIDDEN",
+					message:
+						"Instant application hosting is disabled. Please use VPS Hosting, Domains, or Web Hosting packages.",
+				});
+			}
 			await checkServicePermissionAndAccess(ctx, input.applicationId, {
 				deployment: ["create"],
 			});
@@ -1430,6 +1444,13 @@ CMD ["nginx", "-g", "daemon off;"]`;
 	deploy: protectedProcedure
 		.input(apiDeployApplication)
 		.mutation(async ({ input, ctx }) => {
+			if (process.env.HATDOT_ENABLE_INSTANT_APPS !== "true") {
+				throw new TRPCError({
+					code: "FORBIDDEN",
+					message:
+						"Instant application hosting is disabled. Please use VPS Hosting, Domains, or Web Hosting packages.",
+				});
+			}
 			await checkServicePermissionAndAccess(ctx, input.applicationId, {
 				deployment: ["create"],
 			});
@@ -1554,6 +1575,13 @@ CMD ["nginx", "-g", "daemon off;"]`;
 			}),
 		)
 		.mutation(async ({ input, ctx }) => {
+			if (process.env.HATDOT_ENABLE_INSTANT_APPS !== "true") {
+				throw new TRPCError({
+					code: "FORBIDDEN",
+					message:
+						"Instant application hosting is disabled. Please use VPS Hosting, Domains, or Web Hosting packages.",
+				});
+			}
 			await assertIntegrationAvailable("drop");
 			const zipFile = input.zip;
 			const applicationId = input.applicationId;

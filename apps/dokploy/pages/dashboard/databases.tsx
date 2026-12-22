@@ -1,22 +1,14 @@
 import type { GetServerSidePropsContext } from "next";
-import { useRouter } from "next/router";
-import { useEffect } from "react";
 
-export default function DeprecatedDatabasesRedirectPage() {
-	const router = useRouter();
-
-	useEffect(() => {
-		router.replace("/dashboard/home/databases");
-	}, [router]);
-
+export default function RedirectToHome() {
 	return null;
 }
 
 export async function getServerSideProps(_ctx: GetServerSidePropsContext) {
 	return {
 		redirect: {
-			destination: "/dashboard/home/databases",
 			permanent: false,
+			destination: "/dashboard/home",
 		},
 	};
 }

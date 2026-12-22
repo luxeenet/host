@@ -1,25 +1,14 @@
 import type { GetServerSidePropsContext } from "next";
 
-const Swarm = () => {
+export default function RedirectToHome() {
 	return null;
-};
+}
 
-export default Swarm;
-
-export async function getServerSideProps(ctx: GetServerSidePropsContext) {
-	const { requirePlatformAdminPage } = await import("@/utils/server-auth-guards");
-	const guardResult = await requirePlatformAdminPage(ctx);
-	if (guardResult) return guardResult;
-
-	const serverId =
-		typeof ctx.query.serverId === "string" ? ctx.query.serverId : undefined;
-
+export async function getServerSideProps(_ctx: GetServerSidePropsContext) {
 	return {
 		redirect: {
 			permanent: false,
-			destination: `/dashboard/docker?tab=swarm${
-				serverId ? `&serverId=${encodeURIComponent(serverId)}` : ""
-			}`,
+			destination: "/dashboard/home",
 		},
 	};
 }
